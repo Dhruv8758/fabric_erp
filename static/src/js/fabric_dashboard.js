@@ -11,11 +11,14 @@ export class FabricDashboard extends Component {
 
     setup() {
         this.action = useService("action");
+        this.company = useService("company");
 
-        // Load initial temp notes from localStorage
+        // Load initial temp notes from localStorage scoped by selected company
+        const companyId = this.company?.currentCompany?.id || "default";
+        this.tempNotesStorageKey = `fabric_temp_shop_notes_${companyId}`;
         let savedTempNotes = [];
         try {
-            const raw = localStorage.getItem("fabric_temp_shop_notes");
+            const raw = localStorage.getItem(this.tempNotesStorageKey);
             if (raw) {
                 savedTempNotes = JSON.parse(raw);
             }
@@ -108,8 +111,9 @@ export class FabricDashboard extends Component {
                 }
             }
             const visitNotes = await rpc("/fabric_erp/get_temp_visit_notes", {});
-            if (visitNotes && visitNotes.length) {
+            if (Array.isArray(visitNotes)) {
                 this.state.tempNotes = visitNotes;
+                this.saveTempNotesToStorage();
             }
         } catch (e) {
             console.error("Failed to load fabric dashboard data", e);
@@ -285,7 +289,7 @@ export class FabricDashboard extends Component {
 
     saveTempNotesToStorage() {
         try {
-            localStorage.setItem("fabric_temp_shop_notes", JSON.stringify(this.state.tempNotes));
+            localStorage.setItem(this.tempNotesStorageKey, JSON.stringify(this.state.tempNotes));
         } catch(e) {
             console.error("Failed to save temp notes to localStorage", e);
         }

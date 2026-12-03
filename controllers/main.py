@@ -10,6 +10,31 @@ import os
 
 class FabricErpController(http.Controller):
 
+    def _current_company_id(self):
+        user_company_ids = set(request.env.user.company_ids.ids)
+        # 1. Respect Odoo webclient active company cookie ('cids', e.g. '3-1' -> 3)
+        cids_cookie = request.httprequest.cookies.get('cids')
+        if cids_cookie:
+            for part in str(cids_cookie).replace(',', '-').split('-'):
+                part = part.strip()
+                if part.isdigit():
+                    cid = int(part)
+                    if not user_company_ids or cid in user_company_ids:
+                        return cid
+        # 2. Respect allowed_company_ids in context if present
+        allowed = request.env.context.get('allowed_company_ids') or []
+        for cid in allowed:
+            if isinstance(cid, int) and (not user_company_ids or cid in user_company_ids):
+                return cid
+        # 3. Fallback to environment company
+        return request.env.company.id
+
+    def _company_domain(self, extra=None):
+        domain = [('company_id', '=', self._current_company_id())]
+        if extra:
+            domain.extend(extra)
+        return domain
+
     @http.route('/fabric_erp/set_favicon', type='http', auth='public')
     def set_favicon(self):
         path = '/Users/dhruvbhuva/sevencore erp/custom_addons/fabric_erp/static/description/icon.png'
@@ -26,7 +51,10 @@ class FabricErpController(http.Controller):
         if not date_val:
             date_val = str(today)
 
-        sheets_all = request.env['fabric.daily.sheet'].sudo().search([], order='date desc, id desc')
+        company_id = self._current_company_id()
+        sheets_all = request.env['fabric.daily.sheet'].sudo().search(
+            [('company_id', '=', company_id)], order='date desc, id desc'
+        )
         
         years_set = set()
         months_dict = {}
@@ -50,7 +78,7 @@ class FabricErpController(http.Controller):
         period_title = f"Today ({today.strftime('%d/%m/%Y')})"
 
         if filter_type == 'today':
-            today_sheets = request.env['fabric.daily.sheet'].sudo().search([('date', '=', today)], order='date desc, id desc')
+            today_sheets = request.env['fabric.daily.sheet'].sudo().search([('date', '=', today), ('company_id', '=', company_id)], order='date desc, id desc')
             if today_sheets:
                 filtered_sheets = today_sheets
                 period_label = "TODAY"
@@ -68,7 +96,7 @@ class FabricErpController(http.Controller):
         elif filter_type == 'date':
             try:
                 target_dt = datetime.strptime(str(date_val), '%Y-%m-%d').date()
-                domain = [('date', '=', target_dt)]
+                domain = [('date', '=', target_dt), ('company_id', '=', company_id)]
                 filtered_sheets = request.env['fabric.daily.sheet'].sudo().search(domain, order='date desc, id desc')
                 period_label = target_dt.strftime('%d %b %Y').upper()
                 period_title = f"Date: {target_dt.strftime('%d/%m/%Y')}"
@@ -92,7 +120,7 @@ class FabricErpController(http.Controller):
                 _, last_day = calendar.monthrange(y, m)
                 start_d = datetime(y, m, 1).date()
                 end_d = datetime(y, m, last_day).date()
-                domain = [('date', '>=', start_d), ('date', '<=', end_d)]
+                domain = [('date', '>=', start_d), ('date', '<=', end_d), ('company_id', '=', company_id)]
                 filtered_sheets = request.env['fabric.daily.sheet'].sudo().search(domain, order='date desc, id desc')
                 
                 dt_disp = datetime(y, m, 1)
@@ -108,7 +136,7 @@ class FabricErpController(http.Controller):
                 y = int(year_val or available_years[0] or today.year)
                 start_d = datetime(y, 1, 1).date()
                 end_d = datetime(y, 12, 31).date()
-                domain = [('date', '>=', start_d), ('date', '<=', end_d)]
+                domain = [('date', '>=', start_d), ('date', '<=', end_d), ('company_id', '=', company_id)]
                 filtered_sheets = request.env['fabric.daily.sheet'].sudo().search(domain, order='date desc, id desc')
                 period_label = f"YEAR {y}"
                 period_title = f"Year: {y}"
@@ -132,7 +160,7 @@ class FabricErpController(http.Controller):
         home_expense = sum(s.total_homeexp for s in filtered_sheets)
 
         # Realtime Customer Udhaar Due
-        customers = request.env['fabric.customer'].sudo().search([])
+        customers = request.env['fabric.customer'].sudo().search([('company_id', '=', company_id)])
         udhaar_due = sum(abs(c.current_net_balance) for c in customers if c.current_net_balance < -0.01) if customers else 0.0
 
         # Filtered Sales entries
@@ -253,7 +281,12 @@ class FabricErpController(http.Controller):
 
     @http.route('/fabric_erp/get_customers', type='json', auth='user')
     def get_customers(self):
-        customers = request.env['fabric.customer'].sudo().search_read([], ['id', 'name', 'phone', 'current_net_balance'], order='id asc')
+        company_id = self._current_company_id()
+        customers = request.env['fabric.customer'].sudo().search_read(
+            [('company_id', '=', company_id)],
+            ['id', 'name', 'phone', 'current_net_balance'],
+            order='id asc',
+        )
         return customers
 
     @http.route('/fabric_erp/create_customer', type='json', auth='user')
@@ -261,30 +294,50 @@ class FabricErpController(http.Controller):
         if not name or not name.strip():
             return {'status': 'error', 'message': 'Invalid name'}
         name = name.strip()
-        cust = request.env['fabric.customer'].sudo().search([('name', '=ilike', name)], limit=1)
+        company_id = self._current_company_id()
+        cust = request.env['fabric.customer'].sudo().search(
+            [('name', '=ilike', name), ('company_id', '=', company_id)],
+            limit=1,
+        )
         if not cust:
-            cust = request.env['fabric.customer'].sudo().create({'name': name})
+            cust = request.env['fabric.customer'].sudo().create({
+                'name': name,
+                'company_id': company_id,
+            })
         return {'status': 'success', 'id': cust.id, 'name': cust.name}
 
     @http.route('/fabric_erp/get_products', type='json', auth='user')
     def get_products(self):
-        products = request.env['fabric.product'].sudo().search_read([], ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'])
+        company_id = self._current_company_id()
+        products = request.env['fabric.product'].sudo().search_read(
+            [('company_id', '=', company_id)],
+            ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'],
+        )
         return products
 
     @http.route('/fabric_erp/get_units', type='json', auth='user')
     def get_units(self):
-        units = request.env['fabric.unit'].sudo().search_read([('active', '=', True)], ['id', 'name', 'code'], order='sequence asc, name asc')
+        company_id = self._current_company_id()
+        units = request.env['fabric.unit'].sudo().search_read(
+            [('active', '=', True), ('company_id', '=', company_id)],
+            ['id', 'name', 'code'],
+            order='sequence asc, name asc',
+        )
         if not units:
             defaults = [
-                {'name': 'Meter', 'code': 'M', 'sequence': 1},
-                {'name': 'Yard', 'code': 'YD', 'sequence': 2},
-                {'name': 'Roll', 'code': 'ROLL', 'sequence': 3},
-                {'name': 'Piece', 'code': 'PC', 'sequence': 4},
-                {'name': 'Kg', 'code': 'KG', 'sequence': 5},
+                {'name': 'Meter', 'code': 'M', 'sequence': 1, 'company_id': company_id},
+                {'name': 'Yard', 'code': 'YD', 'sequence': 2, 'company_id': company_id},
+                {'name': 'Roll', 'code': 'ROLL', 'sequence': 3, 'company_id': company_id},
+                {'name': 'Piece', 'code': 'PC', 'sequence': 4, 'company_id': company_id},
+                {'name': 'Kg', 'code': 'KG', 'sequence': 5, 'company_id': company_id},
             ]
             for d in defaults:
                 request.env['fabric.unit'].sudo().create(d)
-            units = request.env['fabric.unit'].sudo().search_read([('active', '=', True)], ['id', 'name', 'code'], order='sequence asc, name asc')
+            units = request.env['fabric.unit'].sudo().search_read(
+                [('active', '=', True), ('company_id', '=', company_id)],
+                ['id', 'name', 'code'],
+                order='sequence asc, name asc',
+            )
         return units
 
     @http.route('/fabric_erp/create_product', type='json', auth='user')
@@ -292,14 +345,22 @@ class FabricErpController(http.Controller):
         if not name or not name.strip():
             return {'status': 'error', 'message': 'Invalid name'}
         name = name.strip()
-        prod = request.env['fabric.product'].sudo().search([('name', '=ilike', name)], limit=1)
+        company_id = self._current_company_id()
+        prod = request.env['fabric.product'].sudo().search(
+            [('name', '=ilike', name), ('company_id', '=', company_id)],
+            limit=1,
+        )
         if not prod:
-            unit_rec = request.env['fabric.unit'].sudo().search([('name', '=ilike', unit)], limit=1)
+            unit_rec = request.env['fabric.unit'].sudo().search(
+                [('name', '=ilike', unit), ('company_id', '=', company_id)],
+                limit=1,
+            )
             prod = request.env['fabric.product'].sudo().create({
                 'name': name,
                 'unit': unit,
                 'unit_id': unit_rec.id if unit_rec else False,
-                'price_per_unit': price
+                'price_per_unit': price,
+                'company_id': company_id,
             })
         return {'status': 'success', 'id': prod.id, 'name': prod.name, 'unit': prod.unit, 'price_per_unit': prod.price_per_unit}
 
@@ -307,12 +368,19 @@ class FabricErpController(http.Controller):
 
     @http.route('/fabric_erp/get_daily_sheet_by_date', type='json', auth='user')
     def get_daily_sheet_by_date(self, date_str):
-        sheet = request.env['fabric.daily.sheet'].sudo().search([('date', '=', date_str)], limit=1)
+        company_id = self._current_company_id()
+        sheet = request.env['fabric.daily.sheet'].sudo().search(
+            [('date', '=', date_str), ('company_id', '=', company_id)],
+            limit=1,
+        )
         
         try:
             current_date = datetime.strptime(date_str, '%Y-%m-%d')
             prev_date_str = (current_date - timedelta(days=1)).strftime('%Y-%m-%d')
-            prev_sheet = request.env['fabric.daily.sheet'].sudo().search([('date', '=', prev_date_str)], limit=1)
+            prev_sheet = request.env['fabric.daily.sheet'].sudo().search(
+                [('date', '=', prev_date_str), ('company_id', '=', company_id)],
+                limit=1,
+            )
         except Exception:
             prev_sheet = False
         
@@ -430,10 +498,11 @@ class FabricErpController(http.Controller):
             except (ValueError, TypeError):
                 return 0.0
 
+        company_id = self._current_company_id()
         sheet_model = request.env['fabric.daily.sheet'].sudo()
         cust_model = request.env['fabric.customer'].sudo()
         
-        sheet = sheet_model.search([('date', '=', date_str)], limit=1)
+        sheet = sheet_model.search([('date', '=', date_str), ('company_id', '=', company_id)], limit=1)
 
         existing_sale_ids = sheet.sale_line_ids.ids if sheet else []
         processed_sale_lines = []
@@ -454,17 +523,18 @@ class FabricErpController(http.Controller):
 
             cust_rec = False
             if c_name:
-                cust_rec = cust_model.search([('name', '=ilike', c_name)], limit=1)
+                cust_rec = cust_model.search([('name', '=ilike', c_name), ('company_id', '=', company_id)], limit=1)
                 if not cust_rec and not is_silent:
-                    cust_rec = cust_model.create({'name': c_name})
+                    cust_rec = cust_model.create({'name': c_name, 'company_id': company_id})
                     
             prod_rec = False
             if i_name:
-                prod_rec = request.env['fabric.product'].sudo().search([('name', '=ilike', i_name)], limit=1)
+                prod_rec = request.env['fabric.product'].sudo().search([('name', '=ilike', i_name), ('company_id', '=', company_id)], limit=1)
                 if not prod_rec and not is_silent:
-                    prod_rec = request.env['fabric.product'].sudo().create({'name': i_name, 'unit': unit, 'price_per_unit': price})
+                    prod_rec = request.env['fabric.product'].sudo().create({'name': i_name, 'unit': unit, 'price_per_unit': price, 'company_id': company_id})
 
             vals = {
+                'company_id': company_id,
                 'customer_id': cust_rec.id if cust_rec else False,
                 'customer_name': c_name,
                 'product_id': prod_rec.id if prod_rec else False,
@@ -502,13 +572,14 @@ class FabricErpController(http.Controller):
             target_cust_name = c_name
             cust_rec = False
             if target_cust_name:
-                cust_rec = cust_model.search([('name', '=ilike', target_cust_name)], limit=1)
+                cust_rec = cust_model.search([('name', '=ilike', target_cust_name), ('company_id', '=', company_id)], limit=1)
 
             # Khata Sync is strictly prevented if the customer does not exist in Khata
             if not cust_rec:
                 is_khata = False
 
             vals = {
+                'company_id': company_id,
                 'customer_id': cust_rec.id if cust_rec else False,
                 'customer_name': target_cust_name,
                 'note': note_val or '',
@@ -540,13 +611,14 @@ class FabricErpController(http.Controller):
             target_cust_name = c_name
             cust_rec = False
             if target_cust_name:
-                cust_rec = cust_model.search([('name', '=ilike', target_cust_name)], limit=1)
+                cust_rec = cust_model.search([('name', '=ilike', target_cust_name), ('company_id', '=', company_id)], limit=1)
 
             # Khata Sync is strictly prevented if the customer does not exist in Khata
             if not cust_rec:
                 is_khata = False
 
             vals = {
+                'company_id': company_id,
                 'customer_id': cust_rec.id if cust_rec else False,
                 'customer_name': target_cust_name,
                 'note': note_val or '',
@@ -572,6 +644,7 @@ class FabricErpController(http.Controller):
             if not n_val and m_val == 0:
                 continue
             vals = {
+                'company_id': company_id,
                 'note': n_val or 'Shop Expense',
                 'money': m_val
             }
@@ -594,6 +667,7 @@ class FabricErpController(http.Controller):
             if not n_val and m_val == 0:
                 continue
             vals = {
+                'company_id': company_id,
                 'note': n_val or 'Shop Expense',
                 'money': m_val
             }
@@ -627,6 +701,7 @@ class FabricErpController(http.Controller):
                 body=f"<b>Sheet Updated by {user_name}</b> at {now_str}<br/>Total Sale: {sheet.total_sale:,.2f} | Current Balance: {sheet.current_day_balance:,.2f}"
             )
         else:
+            vals['company_id'] = company_id
             sheet = sheet_model.create(vals)
             sheet.message_post(
                 body=f"<b>Sheet Created by {user_name}</b> at {now_str}"
@@ -652,8 +727,8 @@ class FabricErpController(http.Controller):
                 'body': m.body or ''
             })
 
-        products = request.env['fabric.product'].sudo().search_read([], ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'])
-        customers = request.env['fabric.customer'].sudo().search_read([], ['id', 'name', 'phone', 'current_net_balance'], order='id asc')
+        products = request.env['fabric.product'].sudo().search_read([('company_id', '=', company_id)], ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'])
+        customers = request.env['fabric.customer'].sudo().search_read([('company_id', '=', company_id)], ['id', 'name', 'phone', 'current_net_balance'], order='id asc')
         saved_sale_lines = [{
             'id': l.id,
             'customer_name': l.customer_name or '',
@@ -681,12 +756,16 @@ class FabricErpController(http.Controller):
         except (ValueError, TypeError):
             return {'status': 'error', 'message': 'Invalid line ID'}
 
+        company_id = self._current_company_id()
         sale_line = request.env['fabric.daily.sale.line'].sudo().browse(line_id)
-        if sale_line.exists():
+        if sale_line.exists() and sale_line.company_id.id == company_id:
             sheet = sale_line.sheet_id
             product = sale_line.product_id
             if not product and sale_line.item_name:
-                product = request.env['fabric.product'].sudo().search([('name', '=ilike', sale_line.item_name.strip())], limit=1)
+                product = request.env['fabric.product'].sudo().search(
+                    [('name', '=ilike', sale_line.item_name.strip()), ('company_id', '=', company_id)],
+                    limit=1,
+                )
 
             ctx = dict(request.env.context, keep_stock_deducted=not increase_stock)
             sale_line.with_context(ctx).unlink()
@@ -696,14 +775,19 @@ class FabricErpController(http.Controller):
             if sheet:
                 sheet._compute_sheet_totals()
 
-        products = request.env['fabric.product'].sudo().search_read([], ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'])
+        products = request.env['fabric.product'].sudo().search_read(
+            [('company_id', '=', company_id)],
+            ['id', 'name', 'code', 'unit', 'price_per_unit', 'quantity'],
+        )
         return {'status': 'success', 'products': products}
 
     @http.route('/fabric_erp/get_temp_visit_notes', type='json', auth='user')
     def get_temp_visit_notes(self):
         from datetime import timedelta
+        company_id = self._current_company_id()
         note_model = request.env['fabric.visit.note'].sudo()
         domain = [
+            ('company_id', '=', company_id),
             '|',
             ('is_credited', '=', False),
             '&',
@@ -762,7 +846,9 @@ class FabricErpController(http.Controller):
 
         is_cred = bool(is_credited)
         now_dt = fields.Datetime.now()
+        company_id = self._current_company_id()
         note = request.env['fabric.visit.note'].sudo().create({
+            'company_id': company_id,
             'description': description or 'Customer Shop Visit Note',
             'roll_qty': safe_float(roll_qty),
             'qty': safe_float(qty),
@@ -797,8 +883,9 @@ class FabricErpController(http.Controller):
 
     @http.route('/fabric_erp/toggle_temp_visit_note_credit', type='json', auth='user')
     def toggle_temp_visit_note_credit(self, note_id):
+        company_id = self._current_company_id()
         note = request.env['fabric.visit.note'].sudo().browse(int(note_id))
-        if note.exists():
+        if note.exists() and note.company_id.id == company_id:
             new_status = not note.is_credited
             vals = {'is_credited': new_status}
             if new_status:
@@ -820,15 +907,17 @@ class FabricErpController(http.Controller):
 
     @http.route('/fabric_erp/delete_temp_visit_note', type='json', auth='user')
     def delete_temp_visit_note(self, note_id):
+        company_id = self._current_company_id()
         note = request.env['fabric.visit.note'].sudo().browse(int(note_id))
-        if note.exists():
+        if note.exists() and note.company_id.id == company_id:
             note.unlink()
             return {'status': 'success'}
         return {'status': 'error'}
 
     @http.route('/fabric_erp/clear_all_temp_visit_notes', type='json', auth='user')
     def clear_all_temp_visit_notes(self):
-        notes = request.env['fabric.visit.note'].sudo().search([])
+        company_id = self._current_company_id()
+        notes = request.env['fabric.visit.note'].sudo().search([('company_id', '=', company_id)])
         notes.unlink()
         return {'status': 'success'}
 

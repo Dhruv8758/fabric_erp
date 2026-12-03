@@ -14,6 +14,7 @@
                 <field name="duration_str" string="Duration"/>
                 <field name="is_over_24h" column_invisible="1"/>
                 <field name="is_credited" widget="boolean_toggle"/>
+                <field name="company_id" groups="base.group_multi_company" optional="show"/>
                 <button name="action_toggle_credited" string="Toggle Credited (Green)" type="object" icon="fa-check-circle"/>
             </list>
         </field>
@@ -36,6 +37,7 @@
                             <field name="credited_date" readonly="1"/>
                             <field name="customer_id"/>
                             <field name="customer_name"/>
+                            <field name="company_id" groups="base.group_multi_company" options="{'no_create': True}"/>
                         </group>
                         <group>
                             <field name="amount" widget="fabric_amount"/>

@@ -3,7 +3,7 @@ from odoo import models, fields, api
 class FabricProduct(models.Model):
     _name = 'fabric.product'
     _description = 'Fabric Product'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
     _inherit = ['mail.thread', 'mail.activity.mixin']
 
@@ -11,7 +11,7 @@ class FabricProduct(models.Model):
     code = fields.Char(string='Product Code', tracking=True)
     @api.model
     def _get_unit_selection(self):
-        units = self.env['fabric.unit'].sudo().search([])
+        units = self.env['fabric.unit'].sudo().search([('company_id', '=', self.env.company.id)])
         res = [(u.name, u.name) for u in units]
         names = {u.name for u in units}
         for default_unit in ['Meter', 'Yard', 'Roll', 'Piece', 'Kg']:
@@ -51,6 +51,7 @@ class FabricProduct(models.Model):
                 'default_product_id': self.id,
                 'default_entry_type': 'in',
                 'default_reference': 'Manual Stock Update',
+                'default_company_id': self.company_id.id,
             }
         }
 
@@ -58,7 +59,7 @@ class FabricProduct(models.Model):
 class FabricContainer(models.Model):
     _name = 'fabric.container'
     _description = 'Fabric Container'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     name = fields.Char(string='Container Name', required=True)
@@ -67,7 +68,7 @@ class FabricContainer(models.Model):
 class FabricProductStockEntry(models.Model):
     _name = 'fabric.product.stock.entry'
     _description = 'Product Stock Ledger Entry'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
     _order = 'date desc, id desc'
 
@@ -91,6 +92,17 @@ class FabricProductStockEntry(models.Model):
                 entry.date_formatted = entry.date.strftime('%d-%b-%Y').lower()
             else:
                 entry.date_formatted = ''
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get('company_id') and vals.get('product_id'):
+                product = self.env['fabric.product'].sudo().browse(vals['product_id'])
+                if product.exists() and product.company_id:
+                    vals['company_id'] = product.company_id.id
+            if not vals.get('company_id'):
+                vals['company_id'] = self.env.company.id
+        return super().create(vals_list)
 
     @api.depends('quantity', 'entry_type')
     def _compute_signed_quantity(self):

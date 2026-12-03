@@ -1,11 +1,24 @@
 from odoo import models, fields, api, _
 from odoo.exceptions import UserError
 
+
+def _apply_sheet_company(env, vals_list):
+    """Ensure daily sheet child lines inherit the parent sheet's company."""
+    for vals in vals_list:
+        sheet_company_id = False
+        if vals.get('sheet_id'):
+            sheet = env['fabric.daily.sheet'].sudo().browse(vals['sheet_id'])
+            if sheet.exists() and sheet.company_id:
+                sheet_company_id = sheet.company_id.id
+        vals['company_id'] = vals.get('company_id') or sheet_company_id or env.company.id
+    return vals_list
+
+
 class FabricDailySheet(models.Model):
     _name = 'fabric.daily.sheet'
     _inherit = ['fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Daily Sales Sheet'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
     _order = 'date desc, id desc'
     _rec_name = 'display_name'
@@ -53,7 +66,7 @@ class FabricDailySaleLine(models.Model):
     _name = 'fabric.daily.sale.line'
     _inherit = ['fabric.time.limit.mixin']
     _description = 'Daily Sale Line'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     sheet_id = fields.Many2one('fabric.daily.sheet', string='Sheet Reference', ondelete='cascade')
@@ -66,7 +79,7 @@ class FabricDailySaleLine(models.Model):
 
     @api.model
     def _get_unit_selection(self):
-        units = self.env['fabric.unit'].sudo().search([])
+        units = self.env['fabric.unit'].sudo().search([('company_id', '=', self.env.company.id)])
         res = [(u.name, u.name) for u in units]
         names = {u.name for u in units}
         for default_unit in ['Meter', 'Yard', 'Roll', 'Piece', 'Kg']:
@@ -90,9 +103,13 @@ class FabricDailySaleLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        _apply_sheet_company(self.env, vals_list)
         for vals in vals_list:
             if not vals.get('product_id') and vals.get('item_name'):
-                prod = self.env['fabric.product'].sudo().search([('name', '=ilike', vals['item_name'].strip())], limit=1)
+                prod = self.env['fabric.product'].sudo().search([
+                    ('name', '=ilike', vals['item_name'].strip()),
+                    ('company_id', '=', vals['company_id']),
+                ], limit=1)
                 if prod:
                     vals['product_id'] = prod.id
         lines = super().create(vals_list)
@@ -100,6 +117,7 @@ class FabricDailySaleLine(models.Model):
             if line.product_id and line.qty > 0:
                 self.env['fabric.product.stock.entry'].create({
                     'product_id': line.product_id.id,
+                    'company_id': line.company_id.id,
                     'date': line.sheet_id.date or fields.Date.context_today(self),
                     'entry_type': 'out',
                     'quantity': line.qty,
@@ -110,7 +128,11 @@ class FabricDailySaleLine(models.Model):
 
     def write(self, vals):
         if 'item_name' in vals and 'product_id' not in vals:
-            prod = self.env['fabric.product'].sudo().search([('name', '=ilike', (vals.get('item_name') or '').strip())], limit=1)
+            target_company_id = vals.get('company_id') or (self[:1].company_id.id if self else self.env.company.id)
+            prod = self.env['fabric.product'].sudo().search([
+                ('name', '=ilike', (vals.get('item_name') or '').strip()),
+                ('company_id', '=', target_company_id),
+            ], limit=1)
             if prod:
                 vals['product_id'] = prod.id
         res = super().write(vals)
@@ -121,12 +143,14 @@ class FabricDailySaleLine(models.Model):
                     if entry:
                         entry.write({
                             'product_id': line.product_id.id,
+                            'company_id': line.company_id.id,
                             'quantity': line.qty,
                             'date': line.sheet_id.date or fields.Date.context_today(self),
                         })
                     else:
                         self.env['fabric.product.stock.entry'].create({
                             'product_id': line.product_id.id,
+                            'company_id': line.company_id.id,
                             'date': line.sheet_id.date or fields.Date.context_today(self),
                             'entry_type': 'out',
                             'quantity': line.qty,
@@ -160,7 +184,7 @@ class FabricDailyCashinLine(models.Model):
     _name = 'fabric.daily.cashin.line'
     _inherit = ['fabric.time.limit.mixin']
     _description = 'Daily Cash In Line'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     sheet_id = fields.Many2one('fabric.daily.sheet', string='Sheet Reference', ondelete='cascade')
@@ -195,6 +219,7 @@ class FabricDailyCashinLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        _apply_sheet_company(self.env, vals_list)
         lines = super().create(vals_list)
         lines._sync_khata()
         return lines
@@ -215,7 +240,7 @@ class FabricDailyCashoutLine(models.Model):
     _name = 'fabric.daily.cashout.line'
     _inherit = ['fabric.time.limit.mixin']
     _description = 'Daily Cash Out Line'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     sheet_id = fields.Many2one('fabric.daily.sheet', string='Sheet Reference', ondelete='cascade')
@@ -250,6 +275,7 @@ class FabricDailyCashoutLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        _apply_sheet_company(self.env, vals_list)
         lines = super().create(vals_list)
         lines._sync_khata()
         return lines
@@ -270,23 +296,33 @@ class FabricDailyShopexpLine(models.Model):
     _name = 'fabric.daily.shopexp.line'
     _inherit = ['fabric.time.limit.mixin']
     _description = 'Daily Shop Expense Line'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     sheet_id = fields.Many2one('fabric.daily.sheet', string='Sheet Reference', ondelete='cascade')
     sequence = fields.Integer(string='No', default=1)
     note = fields.Char(string='Note', required=True)
     money = fields.Float(string='Money', required=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        _apply_sheet_company(self.env, vals_list)
+        return super().create(vals_list)
 
 
 class FabricDailyHomeexpLine(models.Model):
     _name = 'fabric.daily.homeexp.line'
     _inherit = ['fabric.time.limit.mixin']
     _description = 'Daily Home Expense Line'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
 
     sheet_id = fields.Many2one('fabric.daily.sheet', string='Sheet Reference', ondelete='cascade')
     sequence = fields.Integer(string='No', default=1)
     note = fields.Char(string='Note', required=True)
     money = fields.Float(string='Money', required=True)
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        _apply_sheet_company(self.env, vals_list)
+        return super().create(vals_list)

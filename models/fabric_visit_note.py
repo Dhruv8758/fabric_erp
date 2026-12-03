@@ -4,7 +4,7 @@ class FabricVisitNote(models.Model):
     _name = 'fabric.visit.note'
     _inherit = ['fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Customer Shop Visit Quick Note'
-    company_id = fields.Many2one('res.company', string='Company', required=True, default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
     _order = 'date desc, id desc'
 
@@ -68,6 +68,12 @@ class FabricVisitNote(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
+            if not vals.get('company_id') and vals.get('customer_id'):
+                customer = self.env['fabric.customer'].sudo().browse(vals['customer_id'])
+                if customer.exists() and customer.company_id:
+                    vals['company_id'] = customer.company_id.id
+            if not vals.get('company_id'):
+                vals['company_id'] = self.env.company.id
             if vals.get('is_credited') and not vals.get('credited_date'):
                 vals['credited_date'] = fields.Datetime.now()
         return super().create(vals_list)

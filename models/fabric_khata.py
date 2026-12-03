@@ -7,7 +7,7 @@ class FabricKhataTransaction(models.Model):
     _order = 'date desc, id desc'
 
     customer_id = fields.Many2one('fabric.customer', string='Customer', required=True, ondelete='cascade', tracking=True)
-    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
     currency_id = fields.Many2one('res.currency', related='company_id.currency_id', string='Currency')
     date = fields.Date(string='Date', default=fields.Date.context_today, required=True, tracking=True)
     entry_type = fields.Selection([
@@ -69,6 +69,14 @@ class FabricKhataTransaction(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        for vals in vals_list:
+            if not vals.get('company_id'):
+                if vals.get('customer_id'):
+                    customer = self.env['fabric.customer'].sudo().browse(vals['customer_id'])
+                    if customer.exists() and customer.company_id:
+                        vals['company_id'] = customer.company_id.id
+            if not vals.get('company_id'):
+                vals['company_id'] = self.env.company.id
         records = super().create(vals_list)
         records.mapped('customer_id')._recompute_running_balances()
         return records
@@ -156,9 +164,12 @@ class FabricKhataTransaction(models.Model):
                     target_model = 'fabric.daily.cashout.line'
             else:
                 # 3. If no direct link found, check matching sale or cashin line by customer and date
+                sheet_domain = [('date', '=', target_date)]
+                if self.company_id:
+                    sheet_domain.append(('company_id', '=', self.company_id.id))
                 if self.entry_type == 'jama':
                     target_section = 'cashin-section'
-                    matching_sheet = self.env['fabric.daily.sheet'].search([('date', '=', target_date)], limit=1)
+                    matching_sheet = self.env['fabric.daily.sheet'].search(sheet_domain, limit=1)
                     if matching_sheet:
                         c_line = matching_sheet.cashin_line_ids.filtered(
                             lambda cl: (cl.customer_id == self.customer_id or cl.customer_name == customer_name)
@@ -169,7 +180,7 @@ class FabricKhataTransaction(models.Model):
                             target_model = 'fabric.daily.cashin.line'
                 else:
                     target_section = 'sale-section'
-                    matching_sheet = self.env['fabric.daily.sheet'].search([('date', '=', target_date)], limit=1)
+                    matching_sheet = self.env['fabric.daily.sheet'].search(sheet_domain, limit=1)
                     if matching_sheet:
                         s_line = matching_sheet.sale_line_ids.filtered(
                             lambda sl: (sl.customer_id == self.customer_id or sl.customer_name == customer_name)
@@ -219,6 +230,7 @@ class FabricKhataTransactionWizard(models.TransientModel):
     _description = 'Wizard for Quick Khata Entry'
 
     customer_id = fields.Many2one('fabric.customer', string='Customer', required=True)
+    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
     date = fields.Date(string='Date', default=fields.Date.context_today, required=True)
     entry_type = fields.Selection([
         ('jama', 'Jama (Payment Received)'),
@@ -235,8 +247,10 @@ class FabricKhataTransactionWizard(models.TransientModel):
 
     def action_save_transaction(self):
         self.ensure_one()
+        target_company_id = (self.customer_id.company_id or self.company_id or self.env.company).id
         self.env['fabric.khata.transaction'].create({
             'customer_id': self.customer_id.id,
+            'company_id': target_company_id,
             'date': self.date or fields.Date.context_today(self),
             'entry_type': self.entry_type,
             'particulars': self.particulars,

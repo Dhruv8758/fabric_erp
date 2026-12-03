@@ -7,7 +7,7 @@ class FabricCustomer(models.Model):
     _description = 'Fabric Customer & Khata Master'
     _order = 'id asc'
 
-    company_id = fields.Many2one('res.company', string='Company', default=lambda self: self.env.company)
+    company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
     currency_id = fields.Many2one('res.currency', related='company_id.currency_id', string='Currency')
     code = fields.Char(string='Customer ID', default=lambda self: self._get_next_customer_code(), tracking=True)
     name = fields.Char(string='Customer Name & Store', required=True, tracking=True)
@@ -29,8 +29,12 @@ class FabricCustomer(models.Model):
     last_activity_date = fields.Date(compute='_compute_khata_totals', string='Last Activity Date', store=True)
 
     @api.model
-    def _get_next_customer_code(self):
-        existing_codes = self.search_read([('code', '!=', False)], ['code'])
+    def _get_next_customer_code(self, company_id=None):
+        target_company_id = company_id or self.env.company.id
+        existing_codes = self.search_read(
+            [('code', '!=', False), ('company_id', '=', target_company_id)],
+            ['code'],
+        )
         nums = []
         for c in existing_codes:
             code_str = str(c.get('code') or '').strip()
@@ -43,8 +47,10 @@ class FabricCustomer(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         for vals in vals_list:
+            if not vals.get('company_id'):
+                vals['company_id'] = self.env.company.id
             if not vals.get('code') or vals.get('code') in ('CUST-NEW', 'New', ''):
-                vals['code'] = self._get_next_customer_code()
+                vals['code'] = self._get_next_customer_code(company_id=vals['company_id'])
         return super().create(vals_list)
 
     @api.depends('transaction_ids.amount', 'transaction_ids.entry_type', 'transaction_ids.date')
@@ -105,43 +111,40 @@ class FabricCustomer(models.Model):
 
     def unlink(self):
         cust_ids = self.ids
-        cust_names = [c.name for c in self if c.name]
-        
-        # 1. Search and delete all Daily Sale lines linked to these customers
-        domain_sale = ['|', ('customer_id', 'in', cust_ids), ('customer_name', 'in', cust_names)] if cust_names else [('customer_id', 'in', cust_ids)]
-        sale_lines = self.env['fabric.daily.sale.line'].sudo().search(domain_sale)
-        
-        # 2. Search and delete all Daily Cash In lines linked to these customers
-        domain_cashin = ['|', ('customer_id', 'in', cust_ids), ('customer_name', 'in', cust_names)] if cust_names else [('customer_id', 'in', cust_ids)]
-        cashin_lines = self.env['fabric.daily.cashin.line'].sudo().search(domain_cashin)
-        
-        # 3. Search and delete all Daily Cash Out lines linked to these customers
-        domain_cashout = ['|', ('customer_id', 'in', cust_ids), ('customer_name', 'in', cust_names)] if cust_names else [('customer_id', 'in', cust_ids)]
-        cashout_lines = self.env['fabric.daily.cashout.line'].sudo().search(domain_cashout)
-        
+        sale_lines = self.env['fabric.daily.sale.line'].sudo()
+        cashin_lines = self.env['fabric.daily.cashin.line'].sudo()
+        cashout_lines = self.env['fabric.daily.cashout.line'].sudo()
+        for cust in self:
+            company_domain = [('company_id', '=', cust.company_id.id)] if cust.company_id else []
+            cust_domain = ['|', ('customer_id', '=', cust.id), ('customer_name', '=', cust.name)] if cust.name else [('customer_id', '=', cust.id)]
+            full_domain = company_domain + cust_domain
+            sale_lines |= self.env['fabric.daily.sale.line'].sudo().search(full_domain)
+            cashin_lines |= self.env['fabric.daily.cashin.line'].sudo().search(full_domain)
+            cashout_lines |= self.env['fabric.daily.cashout.line'].sudo().search(full_domain)
+
         # Collect affected daily sheets to recompute totals
         affected_sheets = (sale_lines.mapped('sheet_id') | cashin_lines.mapped('sheet_id') | cashout_lines.mapped('sheet_id'))
-        
+
         if sale_lines:
             sale_lines.with_context(bypass_24h_restriction=True).unlink()
         if cashin_lines:
             cashin_lines.with_context(bypass_24h_restriction=True).unlink()
         if cashout_lines:
             cashout_lines.with_context(bypass_24h_restriction=True).unlink()
-            
+
         if affected_sheets:
             affected_sheets._compute_sheet_totals()
-            
+
         # 4. Search and delete any remaining Khata transactions linked to these customers
         khata_txs = self.env['fabric.khata.transaction'].sudo().search([('customer_id', 'in', cust_ids)])
         if khata_txs:
             khata_txs.with_context(bypass_24h_restriction=True).unlink()
-            
+
         # 5. Search and delete visit notes linked to these customers
         visit_notes = self.env['fabric.visit.note'].sudo().search([('customer_id', 'in', cust_ids)])
         if visit_notes:
             visit_notes.with_context(bypass_24h_restriction=True).unlink()
-            
+
         return super().unlink()
 
     def action_delete_customer(self):
@@ -171,6 +174,7 @@ class FabricCustomer(models.Model):
             'context': {
                 'default_customer_id': self.id,
                 'default_entry_type': 'udhaar',
+                'default_company_id': self.company_id.id,
             }
         }
 
@@ -185,6 +189,7 @@ class FabricCustomer(models.Model):
             'context': {
                 'default_customer_id': self.id,
                 'default_entry_type': 'jama',
+                'default_company_id': self.company_id.id,
             }
         }
 

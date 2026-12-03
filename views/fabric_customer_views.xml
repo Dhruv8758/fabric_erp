@@ -21,6 +21,7 @@
                 <field name="total_sales" string="Total Cash Out (Udhaar)" widget="fabric_amount" sum="Total Cash Out"/>
                 <field name="current_net_balance" string="Current Udhar Balance" widget="fabric_amount" sum="Total Udhar Balance" decoration-danger="current_net_balance &lt; 0" decoration-success="current_net_balance &gt; 0"/>
                 <field name="status" widget="badge" decoration-danger="status == 'udhaar_due'" decoration-success="status == 'clear'"/>
+                <field name="company_id" groups="base.group_multi_company" optional="show"/>
                 <button name="action_view_ledger" string="View Form ›" type="object" class="btn-outline-primary btn-sm"/>
             </list>
         </field>
@@ -34,12 +35,14 @@
             <search string="Search Khata Customers">
                 <field name="name"/>
                 <field name="phone"/>
+                <field name="company_id" groups="base.group_multi_company"/>
 
                 <filter string="Udhaar Due Only" name="filter_udhaar_due" domain="[('status', '=', 'udhaar_due')]"/>
                 <filter string="Clear Accounts" name="filter_clear" domain="[('status', '=', 'clear')]"/>
                 <group expand="0" string="Group By">
 
                     <filter string="Status" name="group_status" context="{'group_by':'status'}"/>
+                    <filter string="Company" name="group_company" context="{'group_by':'company_id'}" groups="base.group_multi_company"/>
                 </group>
             </search>
         </field>
@@ -69,6 +72,8 @@
                                     <span class="text-muted small"><i class="fa fa-id-badge text-primary me-1" title="Customer ID"></i><field name="code"/></span>
                                     <span class="text-muted small">•</span>
                                     <span class="text-muted small"><i class="fa fa-phone text-success me-1" title="Phone"></i><field name="phone"/></span>
+                                    <span class="text-muted small" groups="base.group_multi_company">•</span>
+                                    <span class="text-muted small" groups="base.group_multi_company"><i class="fa fa-building-o text-info me-1" title="Company"></i><field name="company_id" options="{'no_create': True}"/></span>
                                 </div>
                                 <h1 class="fw-bold text-dark m-0" style="font-size: 1.85rem; letter-spacing: -0.02em;">
                                     <field name="name" placeholder="Customer / Store Name"/>
