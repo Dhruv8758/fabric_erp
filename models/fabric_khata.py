@@ -28,6 +28,31 @@ class FabricKhataTransaction(models.Model):
     display_date = fields.Char(string='Date', compute='_compute_display_format', store=True)
     signed_amount = fields.Float(string='Net Amount', compute='_compute_display_format', store=True)
     running_balance = fields.Float(string='Udhar / Net Balance', compute='_compute_running_balance', store=True)
+    cashout_line_ids = fields.One2many('fabric.daily.cashout.line', 'khata_transaction_id', string='Linked Cash Out Lines')
+    cashin_line_ids = fields.One2many('fabric.daily.cashin.line', 'khata_transaction_id', string='Linked Cash In Lines')
+    is_cashout_synced = fields.Boolean(string='Synced from Cash Out', compute='_compute_sheet_sync_info')
+    is_cashin_synced = fields.Boolean(string='Synced from Cash In', compute='_compute_sheet_sync_info')
+    is_sheet_synced = fields.Boolean(string='Synced from Daily Sheet', compute='_compute_sheet_sync_info')
+
+    def _compute_sheet_sync_info(self):
+        tx_ids = [tx_id for tx_id in self.ids if isinstance(tx_id, int)]
+        cashout_tx_ids = set()
+        cashin_tx_ids = set()
+        if tx_ids:
+            for row in self.env['fabric.daily.cashout.line'].sudo().search_read(
+                [('khata_transaction_id', 'in', tx_ids)], ['khata_transaction_id']
+            ):
+                if row.get('khata_transaction_id'):
+                    cashout_tx_ids.add(row['khata_transaction_id'][0])
+            for row in self.env['fabric.daily.cashin.line'].sudo().search_read(
+                [('khata_transaction_id', 'in', tx_ids)], ['khata_transaction_id']
+            ):
+                if row.get('khata_transaction_id'):
+                    cashin_tx_ids.add(row['khata_transaction_id'][0])
+        for tx in self:
+            tx.is_cashout_synced = tx.id in cashout_tx_ids
+            tx.is_cashin_synced = tx.id in cashin_tx_ids
+            tx.is_sheet_synced = tx.is_cashout_synced or tx.is_cashin_synced
 
     @api.depends('date', 'amount', 'entry_type')
     def _compute_display_format(self):
@@ -101,9 +126,30 @@ class FabricKhataTransaction(models.Model):
             customers._compute_khata_totals()
         return res
 
+    def action_unsync_transaction(self):
+        """Turn Khata sync off on the linked Daily Sales Sheet line(s) without deleting the sheet entry."""
+        self.ensure_one()
+        cashout_lines = self.env['fabric.daily.cashout.line'].search([('khata_transaction_id', '=', self.id)])
+        if cashout_lines:
+            cashout_lines.write({'is_khata': False, 'khata_transaction_id': False})
+        cashin_lines = self.env['fabric.daily.cashin.line'].search([('khata_transaction_id', '=', self.id)])
+        if cashin_lines:
+            cashin_lines.write({'is_khata': False, 'khata_transaction_id': False})
+        customer = self.customer_id
+        self.unlink()
+        if self.env.context.get('from_khata_form') and customer:
+            return customer.action_view_ledger()
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'reload',
+        }
+
     def action_delete_transaction(self):
         self.ensure_one()
+        customer = self.customer_id
         self.unlink()
+        if self.env.context.get('from_khata_form') and customer:
+            return customer.action_view_ledger()
         return {
             'type': 'ir.actions.client',
             'tag': 'reload',

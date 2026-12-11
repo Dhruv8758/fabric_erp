@@ -186,6 +186,7 @@
                         <field name="transaction_ids">
                             <list string="Transactions" create="0" delete="0" default_order="date asc, id asc" limit="10000">
                                 <field name="currency_id" column_invisible="1"/>
+                                <field name="is_sheet_synced" column_invisible="1"/>
                                 <field name="display_date"/>
                                 <field name="entry_type" widget="badge" decoration-success="entry_type == 'jama'" decoration-danger="entry_type == 'udhaar'"/>
                                 <field name="particulars"/>
@@ -194,7 +195,8 @@
                                 <field name="cash_out" string="Cash Out (Udhaar)" widget="fabric_amount" sum="Total Cash Out" decoration-danger="cash_out &gt; 0" decoration-muted="cash_out == 0"/>
                                 <field name="running_balance" string="Udhar / Net Balance" sum="Total Udhar Balance" widget="fabric_amount" decoration-danger="running_balance &lt; 0" decoration-success="running_balance &gt; 0"/>
                                 <button name="action_open_transaction" type="object" icon="fa-external-link" string="Open" title="Open Transaction Details"/>
-                                <button name="action_delete_transaction" type="object" icon="fa-trash text-danger" title="Delete Entry" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
+                                <button name="action_unsync_transaction" type="object" icon="fa-unlink text-warning" string="Unsync" invisible="not is_sheet_synced" title="Unsync from Daily Sales Sheet (keeps entry in Cash Out / Cash In with Khata OFF)" confirm="Are you sure you want to unsync this entry? It will turn Khata Sync OFF for that entry in the Daily Sales Sheet (without deleting it from the Cash Out / Cash In table) and remove it from this customer's ledger."/>
+                                <button name="action_delete_transaction" type="object" icon="fa-trash text-danger" invisible="is_sheet_synced" title="Delete Entry" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
                             </list>
                         </field>
                     </div>
@@ -242,7 +244,9 @@
         <field name="arch" type="xml">
             <form string="Khata Transaction">
                 <header>
-                    <button name="action_delete_transaction" string="Delete Entry" type="object" class="btn-outline-danger" icon="fa-trash" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
+                    <field name="is_sheet_synced" invisible="1"/>
+                    <button name="action_unsync_transaction" string="Unsync from Daily Sheet" type="object" class="btn-outline-warning" icon="fa-unlink" invisible="not is_sheet_synced" context="{'from_khata_form': True}" confirm="Are you sure you want to unsync this entry? It will turn Khata Sync OFF for that entry in the Daily Sales Sheet (without deleting it from the Cash Out / Cash In table) and remove it from this customer's ledger."/>
+                    <button name="action_delete_transaction" string="Delete Entry" type="object" class="btn-outline-danger" icon="fa-trash" invisible="is_sheet_synced" context="{'from_khata_form': True}" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
                 </header>
                 <sheet>
                     <group>
@@ -274,6 +278,7 @@
         <field name="arch" type="xml">
             <list string="Khata Transactions" default_order="date desc, id desc" delete="0" limit="10000">
                 <field name="currency_id" column_invisible="1"/>
+                <field name="is_sheet_synced" column_invisible="1"/>
                 <field name="display_date"/>
                 <field name="customer_id"/>
                 <field name="entry_type" widget="badge" decoration-success="entry_type == 'jama'" decoration-danger="entry_type == 'udhaar'"/>
@@ -282,7 +287,8 @@
                 <field name="cash_in" string="Cash In (Jama)" widget="fabric_amount" sum="Total Cash In" decoration-success="cash_in &gt; 0" decoration-muted="cash_in == 0"/>
                 <field name="cash_out" string="Cash Out (Udhaar)" widget="fabric_amount" sum="Total Cash Out" decoration-danger="cash_out &gt; 0" decoration-muted="cash_out == 0"/>
                 <field name="running_balance" string="Udhar / Net Balance" sum="Total Udhar Balance" widget="fabric_amount" decoration-danger="running_balance &lt; 0" decoration-success="running_balance &gt; 0"/>
-                <button name="action_delete_transaction" type="object" icon="fa-trash text-danger" title="Delete Entry" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
+                <button name="action_unsync_transaction" type="object" icon="fa-unlink text-warning" string="Unsync" invisible="not is_sheet_synced" title="Unsync from Daily Sales Sheet (keeps entry in Cash Out / Cash In with Khata OFF)" confirm="Are you sure you want to unsync this entry? It will turn Khata Sync OFF for that entry in the Daily Sales Sheet (without deleting it from the Cash Out / Cash In table) and remove it from this customer's ledger."/>
+                <button name="action_delete_transaction" type="object" icon="fa-trash text-danger" invisible="is_sheet_synced" title="Delete Entry" confirm="Are you sure you want to delete this transaction entry? This will update the customer balance."/>
             </list>
         </field>
     </record>

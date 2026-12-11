@@ -1,0 +1,117 @@
+# -*- coding: utf-8 -*-
+from datetime import date
+from odoo.tests.common import TransactionCase
+
+
+class TestKhataUnsync(TransactionCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.company = cls.env.company
+        cls.customer = cls.env['fabric.customer'].create({
+            'name': 'Unsync Test Customer',
+            'company_id': cls.company.id,
+        })
+        cls.other_customer = cls.env['fabric.customer'].create({
+            'name': 'Second Cashout Customer',
+            'company_id': cls.company.id,
+        })
+
+    def test_01_unsync_cashout_entry_turns_off_sync_for_that_line_only(self):
+        """Unsyncing a Cash Out Khata entry keeps both Cash Out rows intact and turns Khata OFF only on that entry."""
+        sheet = self.env['fabric.daily.sheet'].create({
+            'date': date(2026, 12, 11),
+            'company_id': self.company.id,
+        })
+        line1 = self.env['fabric.daily.cashout.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.customer.id,
+            'customer_name': self.customer.name,
+            'note': 'Target Cashout Entry',
+            'money': 500.0,
+            'is_khata': True,
+        })
+        line2 = self.env['fabric.daily.cashout.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.other_customer.id,
+            'customer_name': self.other_customer.name,
+            'note': 'Other Cashout Entry',
+            'money': 300.0,
+            'is_khata': True,
+        })
+
+        tx1 = line1.khata_transaction_id
+        tx2 = line2.khata_transaction_id
+        self.assertTrue(tx1 and tx1.is_cashout_synced and tx1.is_sheet_synced)
+        self.assertTrue(tx2 and tx2.is_cashout_synced and tx2.is_sheet_synced)
+        self.assertAlmostEqual(self.customer.total_sales, 500.0)
+        self.assertAlmostEqual(sheet.total_cashout, 800.0)
+
+        # Unsync first entry from customer's ledger
+        res = tx1.action_unsync_transaction()
+        self.assertEqual(res.get('tag'), 'reload')
+
+        # Cashout entry in Daily Sales Sheet still exists, only its Khata Sync is OFF
+        self.assertTrue(line1.exists())
+        self.assertFalse(line1.is_khata)
+        self.assertFalse(line1.khata_transaction_id)
+        self.assertAlmostEqual(line1.money, 500.0)
+
+        # Sibling cashout entry remains synced ON
+        self.assertTrue(line2.exists())
+        self.assertTrue(line2.is_khata)
+        self.assertEqual(line2.khata_transaction_id, tx2)
+        self.assertAlmostEqual(sheet.total_cashout, 800.0)
+
+        # Unsynced Khata transaction is removed and customer totals updated
+        self.assertFalse(tx1.exists())
+        self.assertAlmostEqual(self.customer.total_sales, 0.0)
+        self.assertAlmostEqual(self.customer.current_net_balance, 0.0)
+
+    def test_02_manual_vs_cashin_sync_flags_and_form_action(self):
+        """Manual entries stay non-synced (deletable) while Cash In synced entries show as sheet-synced."""
+        manual_tx = self.env['fabric.khata.transaction'].create({
+            'customer_id': self.customer.id,
+            'company_id': self.company.id,
+            'date': date(2026, 12, 11),
+            'entry_type': 'udhaar',
+            'particulars': 'Manual Udhaar',
+            'payment_method': 'cash',
+            'amount': 200.0,
+        })
+        self.assertFalse(manual_tx.is_sheet_synced)
+        self.assertFalse(manual_tx.is_cashout_synced)
+        self.assertFalse(manual_tx.is_cashin_synced)
+
+        sheet = self.env['fabric.daily.sheet'].create({
+            'date': date(2026, 12, 10),
+            'company_id': self.company.id,
+        })
+        cashin_line = self.env['fabric.daily.cashin.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.customer.id,
+            'customer_name': self.customer.name,
+            'note': 'Payment In',
+            'money': 150.0,
+            'is_khata': True,
+        })
+        cashin_tx = cashin_line.khata_transaction_id
+        self.assertTrue(cashin_tx.is_cashin_synced and cashin_tx.is_sheet_synced)
+        self.assertFalse(cashin_tx.is_cashout_synced)
+
+        form_act = cashin_tx.with_context(from_khata_form=True).action_unsync_transaction()
+        self.assertEqual(form_act.get('res_model'), 'fabric.customer')
+        self.assertEqual(form_act.get('res_id'), self.customer.id)
+        self.assertTrue(cashin_line.exists())
+        self.assertFalse(cashin_line.is_khata)
+        self.assertFalse(cashin_line.khata_transaction_id)
+        self.assertAlmostEqual(self.customer.paid_amount, 0.0)
+
+        manual_act = manual_tx.with_context(from_khata_form=True).action_delete_transaction()
+        self.assertEqual(manual_act.get('res_model'), 'fabric.customer')
+        self.assertFalse(manual_tx.exists())
+        self.assertAlmostEqual(self.customer.total_sales, 0.0)
