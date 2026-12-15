@@ -438,16 +438,23 @@
                                         </td>
                                         <td class="text-start" style="min-width: 160px;">
                                             <t t-if="!line.is_custom_customer">
-                                                <select class="form-select form-select-sm border text-dark fw-bold" t-model="line.customer_name" t-on-change="(ev) => this.onCustomerSelectChange(line, ev)">
+                                                <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCustomerSelectChange(line, ev)">
                                                     <option value="">-- Select Customer (Khata) --</option>
                                                     <t t-foreach="state.customers || []" t-as="c" t-key="c.id || c.name">
                                                         <option t-att-value="c.name" t-esc="c.name"/>
                                                     </t>
-                                                    <t t-if="line.customer_name &amp;&amp; !state.customers.some(c => c.name === line.customer_name) &amp;&amp; line.customer_name !== '__new__'">
-                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name"/>
+                                                    <t t-if="isCustomerDeleted(line)">
+                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name + ' (Customer Deleted)'"/>
                                                     </t>
                                                     <option value="__new__" class="fw-bold text-primary">➕ Add New Customer (Khata)...</option>
                                                 </select>
+                                                <t t-if="isCustomerDeleted(line)">
+                                                    <div class="mt-1">
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 10px;">
+                                                            <i class="fa fa-user-times me-1"></i>Customer Deleted
+                                                        </span>
+                                                    </div>
+                                                </t>
                                             </t>
                                             <t t-if="line.is_custom_customer">
                                                 <div class="input-group input-group-sm">
@@ -574,16 +581,23 @@
                                         </td>
                                         <td class="text-start" style="min-width: 170px;">
                                             <t t-if="!line.is_custom_customer">
-                                                <select class="form-select form-select-sm border text-dark fw-bold" t-model="line.customer_name" t-on-change="(ev) => this.onCashinSelectChange(line, ev)">
+                                                <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCashinSelectChange(line, ev)">
                                                     <option value="">-- Select Customer --</option>
                                                     <t t-foreach="state.customers || []" t-as="c" t-key="c.id || c.name">
                                                         <option t-att-value="c.name" t-esc="c.name"/>
                                                     </t>
-                                                    <t t-if="line.customer_name &amp;&amp; !state.customers.some(c => c.name === line.customer_name) &amp;&amp; line.customer_name !== '__new__'">
-                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name"/>
+                                                    <t t-if="isCustomerDeleted(line)">
+                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name + ' (Customer Deleted)'"/>
                                                     </t>
                                                     <option value="__new__" class="fw-bold text-primary">➕ Add New Customer...</option>
                                                 </select>
+                                                <t t-if="isCustomerDeleted(line)">
+                                                    <div class="mt-1">
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 10px;">
+                                                            <i class="fa fa-user-times me-1"></i>Customer Deleted
+                                                        </span>
+                                                    </div>
+                                                </t>
                                             </t>
                                             <t t-if="line.is_custom_customer">
                                                 <div class="input-group input-group-sm">
@@ -668,16 +682,23 @@
                                         </td>
                                         <td class="text-start" style="min-width: 170px;">
                                             <t t-if="!line.is_custom_customer">
-                                                <select class="form-select form-select-sm border text-dark fw-bold" t-model="line.customer_name" t-on-change="(ev) => this.onCashoutSelectChange(line, ev)">
+                                                <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCashoutSelectChange(line, ev)">
                                                     <option value="">-- Select Customer --</option>
                                                     <t t-foreach="state.customers || []" t-as="c" t-key="c.id || c.name">
                                                         <option t-att-value="c.name" t-esc="c.name"/>
                                                     </t>
-                                                    <t t-if="line.customer_name &amp;&amp; !state.customers.some(c => c.name === line.customer_name) &amp;&amp; line.customer_name !== '__new__'">
-                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name"/>
+                                                    <t t-if="isCustomerDeleted(line)">
+                                                        <option t-att-value="line.customer_name" t-esc="line.customer_name + ' (Customer Deleted)'"/>
                                                     </t>
                                                     <option value="__new__" class="fw-bold text-primary">➕ Add New Customer...</option>
                                                 </select>
+                                                <t t-if="isCustomerDeleted(line)">
+                                                    <div class="mt-1">
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 10px;">
+                                                            <i class="fa fa-user-times me-1"></i>Customer Deleted
+                                                        </span>
+                                                    </div>
+                                                </t>
                                             </t>
                                             <t t-if="line.is_custom_customer">
                                                 <div class="input-group input-group-sm">
@@ -1018,6 +1039,9 @@
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 4px; text-align: center;"><t t-esc="line_index + 1"/></td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 600; color: #0f172a;">
                                             <t t-esc="line.customer_name || '-'"/>
+                                            <t t-if="isCustomerDeleted(line)">
+                                                <span style="display: inline-block; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 3px; padding: 1px 4px; font-weight: 700; font-size: 8px; margin-left: 4px;">Customer Deleted</span>
+                                            </t>
                                         </td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 4px; text-align: center;"><t t-esc="line.roll_qty || '-'"/></td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 500;"><t t-esc="line.item_name || '-'"/></td>
@@ -1073,7 +1097,12 @@
                                 <t t-foreach="validCashinLines" t-as="line" t-key="line._uid || line.id">
                                     <tr style="page-break-inside: avoid; border-bottom: 1px solid #cbd5e1;">
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 4px; text-align: center;"><t t-esc="line_index + 1"/></td>
-                                        <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 600;"><t t-esc="line.customer_name || '-'"/></td>
+                                        <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 600;">
+                                            <t t-esc="line.customer_name || '-'"/>
+                                            <t t-if="isCustomerDeleted(line)">
+                                                <span style="display: inline-block; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 3px; padding: 1px 4px; font-weight: 700; font-size: 8px; margin-left: 4px;">Customer Deleted</span>
+                                            </t>
+                                        </td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; color: #334155;"><t t-esc="line.note || '-'"/></td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: right; font-weight: 700; color: #166534;"><t t-esc="formatVal(line.money)"/></td>
                                     </tr>
@@ -1108,7 +1137,12 @@
                                 <t t-foreach="validCashoutLines" t-as="line" t-key="line._uid || line.id">
                                     <tr style="page-break-inside: avoid; border-bottom: 1px solid #cbd5e1;">
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 4px; text-align: center;"><t t-esc="line_index + 1"/></td>
-                                        <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 600;"><t t-esc="line.customer_name || '-'"/></td>
+                                        <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; font-weight: 600;">
+                                            <t t-esc="line.customer_name || '-'"/>
+                                            <t t-if="isCustomerDeleted(line)">
+                                                <span style="display: inline-block; background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; border-radius: 3px; padding: 1px 4px; font-weight: 700; font-size: 8px; margin-left: 4px;">Customer Deleted</span>
+                                            </t>
+                                        </td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: left; color: #334155;"><t t-esc="line.note || '-'"/></td>
                                         <td style="border: 1px solid #cbd5e1; padding: 5px 6px; text-align: right; font-weight: 700; color: #991b1b;"><t t-esc="formatVal(line.money)"/></td>
                                     </tr>

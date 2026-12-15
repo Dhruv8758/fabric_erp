@@ -139,10 +139,10 @@ export class DailySaleSheetComponent extends Component {
 
     async loadSheetByDate(dateStr) {
         try {
-            // Refresh customer master list so any newly created customer in Customer Khata is immediately available
+            // Refresh customer master list so any newly created or deleted customer in Customer Khata is immediately reflected
             try {
                 const resCust = await rpc("/fabric_erp/get_customers");
-                if (resCust && resCust.length) {
+                if (Array.isArray(resCust)) {
                     this.state.customers = resCust;
                 }
             } catch (e) {
@@ -195,24 +195,27 @@ export class DailySaleSheetComponent extends Component {
                 this.state.homeexpLines = [];
             }
 
-            // Sync all customer names into state.customers dropdown
-            const existingNames = new Set((this.state.customers || []).map(c => (c.name || '').toLowerCase()));
-            const mergeCustName = (nameStr) => {
-                if (!nameStr) return;
-                const trimmed = nameStr.trim();
-                if (trimmed && !existingNames.has(trimmed.toLowerCase())) {
-                    existingNames.add(trimmed.toLowerCase());
-                    this.state.customers.push({ id: Date.now() + Math.random(), name: trimmed });
+            // Normalize active customer casing while keeping deleted customer names distinct from active Khata customers
+            const activeCustomerByLower = new Map(
+                (this.state.customers || [])
+                    .filter(c => c && c.name)
+                    .map(c => [c.name.trim().toLowerCase(), c.name])
+            );
+            const normalizeCustName = (line) => {
+                if (!line || !line.customer_name) return;
+                const match = activeCustomerByLower.get(line.customer_name.trim().toLowerCase());
+                if (match) {
+                    line.customer_name = match;
                 }
             };
             for (const line of this.state.saleLines) {
-                mergeCustName(line.customer_name);
+                normalizeCustName(line);
             }
             for (const line of this.state.cashinLines) {
-                mergeCustName(line.customer_name);
+                normalizeCustName(line);
             }
             for (const line of this.state.cashoutLines) {
-                mergeCustName(line.customer_name);
+                normalizeCustName(line);
             }
 
             // Link loaded unpaid sale lines with matching cashout entries
@@ -604,6 +607,18 @@ export class DailySaleSheetComponent extends Component {
     toggleUnpaidSale(line) {
         this.syncUnpaidCashoutEntry(line);
         this.triggerAutoSave();
+    }
+
+    isCustomerDeleted(line) {
+        if (!line || line.is_custom_customer) return false;
+        const name = (line.customer_name || '').trim();
+        if (!name || name === '__new__') return false;
+        return !this.canEnableKhata(line);
+    }
+
+    getDeletedCustomerBadgeHtml(line) {
+        if (!this.isCustomerDeleted(line)) return '';
+        return '<span style="display:inline-block; background:#fee2e2; color:#b91c1c; border:1px solid #fecaca; border-radius:3px; padding:1px 4px; font-weight:700; font-size:8px; margin-left:4px;">Customer Deleted</span>';
     }
 
     canEnableKhata(line) {
@@ -1426,15 +1441,9 @@ export class DailySaleSheetComponent extends Component {
                     }
                 });
             }
-            // Merge newly added customers from backend if any
-            if (res && res.customers && res.customers.length) {
-                const existingCIds = new Set((this.state.customers || []).map(c => c.id));
-                for (const c of res.customers) {
-                    if (!existingCIds.has(c.id)) {
-                        this.state.customers.push(c);
-                        existingCIds.add(c.id);
-                    }
-                }
+            // Keep active customer list synchronized with backend
+            if (res && Array.isArray(res.customers)) {
+                this.state.customers = res.customers;
             }
             // Append newly added products from backend if any without re-creating existing option nodes
             if (res && res.products && res.products.length > (this.state.products || []).length) {
@@ -1487,7 +1496,7 @@ export class DailySaleSheetComponent extends Component {
                 saleRowsHtml += `
                     <tr style="page-break-inside:avoid; border-bottom:1px solid #cbd5e1;">
                         <td style="border:1px solid #cbd5e1; padding:6px 4px; text-align:center;">${idx + 1}</td>
-                        <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; font-weight:600; color:#0f172a;">${line.customer_name || '-'}</td>
+                        <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; font-weight:600; color:#0f172a;">${line.customer_name || '-'}${this.getDeletedCustomerBadgeHtml(line)}</td>
                         <td style="border:1px solid #cbd5e1; padding:6px 4px; text-align:center;">${line.roll_qty || '-'}</td>
                         <td style="border:1px solid #cbd5e1; padding:6px 8px; text-align:left; font-weight:500;">${line.item_name || '-'}</td>
                         <td style="border:1px solid #cbd5e1; padding:6px 4px; text-align:right; font-weight:600;">${line.qty || '0'}${rollBreakdown}</td>
@@ -1519,7 +1528,7 @@ export class DailySaleSheetComponent extends Component {
                 cashinRows += `
                     <tr style="page-break-inside:avoid; border-bottom:1px solid #cbd5e1;">
                         <td style="border:1px solid #cbd5e1; padding:5px 4px; text-align:center;">${idx + 1}</td>
-                        <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; font-weight:600;">${l.customer_name || '-'}</td>
+                        <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; font-weight:600;">${l.customer_name || '-'}${this.getDeletedCustomerBadgeHtml(l)}</td>
                         <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; color:#334155;">${l.note || '-'}</td>
                         <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right; font-weight:700; color:#166534;">${l.money ? this.formatVal(l.money) : '0'}</td>
                     </tr>
@@ -1564,7 +1573,7 @@ export class DailySaleSheetComponent extends Component {
                 cashoutRows += `
                     <tr style="page-break-inside:avoid; border-bottom:1px solid #cbd5e1;">
                         <td style="border:1px solid #cbd5e1; padding:5px 4px; text-align:center;">${idx + 1}</td>
-                        <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; font-weight:600;">${l.customer_name || '-'}</td>
+                        <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; font-weight:600;">${l.customer_name || '-'}${this.getDeletedCustomerBadgeHtml(l)}</td>
                         <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:left; color:#334155;">${l.note || '-'}</td>
                         <td style="border:1px solid #cbd5e1; padding:5px 8px; text-align:right; font-weight:700; color:#991b1b;">${this.formatVal(l.money)}</td>
                     </tr>
@@ -2097,11 +2106,11 @@ export class DailySaleSheetComponent extends Component {
                     }
                 });
             }
-            if (res && res.customers && res.customers.length) {
+            if (res && Array.isArray(res.customers)) {
                 this.state.customers = res.customers;
             } else {
                 const resCust = await rpc("/fabric_erp/get_customers");
-                if (resCust && resCust.length) {
+                if (Array.isArray(resCust)) {
                     this.state.customers = resCust;
                 }
             }
