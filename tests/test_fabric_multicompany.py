@@ -216,3 +216,92 @@ class TestFabricMultiCompany(HttpCase):
         self.assertTrue(units_b)
         unit_b_recs = self.env["fabric.unit"].sudo().browse([u["id"] for u in units_b])
         self.assertEqual(set(unit_b_recs.mapped("company_id").ids), {self.company_b.id})
+
+    def test_03_deleted_customer_keeps_sheet_entries_and_not_recreated_on_save(self):
+        self.authenticate("fabric_user_both_test", "test_password_123")
+        self.opener.cookies.set("cids", str(self.company_a.id))
+
+        res_cust = self._json_rpc("/fabric_erp/create_customer", {"name": "Deleted Khata Cust"})
+        cust = self.env["fabric.customer"].sudo().browse(res_cust["id"])
+
+        res_save = self._json_rpc(
+            "/fabric_erp/save_daily_sheet",
+            {
+                "date_str": "2026-12-04",
+                "last_balance": 0.0,
+                "sale_lines": [
+                    {
+                        "customer_name": "Deleted Khata Cust",
+                        "item_name": "Linen Mix",
+                        "roll_qty": 1,
+                        "qty": 5,
+                        "unit": "Meter",
+                        "price": 100.0,
+                        "total": 500.0,
+                        "is_unpaid": True,
+                        "is_custom_customer": False,
+                    }
+                ],
+                "cashin_lines": [
+                    {
+                        "customer_name": "Deleted Khata Cust",
+                        "note": "Part Payment",
+                        "money": 200.0,
+                        "is_khata": True,
+                    }
+                ],
+                "cashout_lines": [
+                    {
+                        "customer_name": "Deleted Khata Cust",
+                        "note": "Unpaid Sale: Linen Mix",
+                        "money": 500.0,
+                        "is_khata": True,
+                    }
+                ],
+                "shopexp_lines": [],
+                "homeexp_lines": [],
+                "is_silent": False,
+            },
+        )
+        sheet = self.env["fabric.daily.sheet"].sudo().browse(res_save["sheet_id"])
+        self.assertTrue(sheet.cashin_line_ids.is_khata)
+        self.assertTrue(sheet.cashout_line_ids.is_khata)
+
+        # Delete customer Khata
+        cust.with_context(bypass_24h_restriction=True).unlink()
+        self.assertFalse(cust.exists())
+
+        # Sheet lines remain intact with Khata Sync OFF
+        self.assertEqual(len(sheet.sale_line_ids), 1)
+        self.assertEqual(sheet.sale_line_ids.customer_name, "Deleted Khata Cust")
+        self.assertFalse(sheet.sale_line_ids.customer_id)
+        self.assertEqual(len(sheet.cashin_line_ids), 1)
+        self.assertFalse(sheet.cashin_line_ids.is_khata)
+        self.assertFalse(sheet.cashin_line_ids.khata_transaction_id)
+        self.assertEqual(len(sheet.cashout_line_ids), 1)
+        self.assertFalse(sheet.cashout_line_ids.is_khata)
+        self.assertFalse(sheet.cashout_line_ids.khata_transaction_id)
+
+        # Re-saving the sheet manually must NOT delete lines or recreate the deleted customer
+        sheet_data = self._json_rpc("/fabric_erp/get_daily_sheet_by_date", {"date_str": "2026-12-04"})
+        self._json_rpc(
+            "/fabric_erp/save_daily_sheet",
+            {
+                "date_str": "2026-12-04",
+                "last_balance": sheet_data["last_balance"],
+                "sale_lines": sheet_data["saleLines"],
+                "cashin_lines": sheet_data["cashinLines"],
+                "cashout_lines": sheet_data["cashoutLines"],
+                "shopexp_lines": sheet_data["shopexpLines"],
+                "homeexp_lines": sheet_data["homeexpLines"],
+                "is_silent": False,
+            },
+        )
+        self.assertFalse(
+            self.env["fabric.customer"].sudo().search(
+                [("name", "=", "Deleted Khata Cust"), ("company_id", "=", self.company_a.id)]
+            )
+        )
+        self.assertEqual(sheet.sale_line_ids.customer_name, "Deleted Khata Cust")
+        self.assertEqual(sheet.cashin_line_ids.customer_name, "Deleted Khata Cust")
+        self.assertEqual(sheet.cashout_line_ids.customer_name, "Deleted Khata Cust")

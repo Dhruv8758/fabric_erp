@@ -110,7 +110,9 @@ class FabricCustomer(models.Model):
         }
 
     def unlink(self):
-        cust_ids = self.ids
+        cust_ids = set(self.ids)
+        khata_txs = self.env['fabric.khata.transaction'].sudo().search([('customer_id', 'in', list(cust_ids))])
+
         sale_lines = self.env['fabric.daily.sale.line'].sudo()
         cashin_lines = self.env['fabric.daily.cashin.line'].sudo()
         cashout_lines = self.env['fabric.daily.cashout.line'].sudo()
@@ -122,26 +124,37 @@ class FabricCustomer(models.Model):
             cashin_lines |= self.env['fabric.daily.cashin.line'].sudo().search(full_domain)
             cashout_lines |= self.env['fabric.daily.cashout.line'].sudo().search(full_domain)
 
-        # Collect affected daily sheets to recompute totals
-        affected_sheets = (sale_lines.mapped('sheet_id') | cashin_lines.mapped('sheet_id') | cashout_lines.mapped('sheet_id'))
+        if khata_txs:
+            cashin_lines |= self.env['fabric.daily.cashin.line'].sudo().search([('khata_transaction_id', 'in', khata_txs.ids)])
+            cashout_lines |= self.env['fabric.daily.cashout.line'].sudo().search([('khata_transaction_id', 'in', khata_txs.ids)])
 
-        if sale_lines:
-            sale_lines.with_context(bypass_24h_restriction=True).unlink()
-        if cashin_lines:
-            cashin_lines.with_context(bypass_24h_restriction=True).unlink()
-        if cashout_lines:
-            cashout_lines.with_context(bypass_24h_restriction=True).unlink()
+        # Preserve all Daily Sales Sheet entries: keep customer_name, detach customer_id,
+        # and turn Khata Sync OFF on Cash In / Cash Out lines without deleting any sheet rows.
+        def _detach_sheet_lines(lines, turn_off_khata=False):
+            for line in lines:
+                vals = {}
+                if not line.customer_name and line.customer_id:
+                    vals['customer_name'] = line.customer_id.name
+                if line.customer_id.id in cust_ids:
+                    vals['customer_id'] = False
+                if turn_off_khata:
+                    if line.is_khata:
+                        vals['is_khata'] = False
+                    if line.khata_transaction_id:
+                        vals['khata_transaction_id'] = False
+                if vals:
+                    line.with_context(bypass_24h_restriction=True).write(vals)
 
-        if affected_sheets:
-            affected_sheets._compute_sheet_totals()
+        _detach_sheet_lines(sale_lines, turn_off_khata=False)
+        _detach_sheet_lines(cashin_lines, turn_off_khata=True)
+        _detach_sheet_lines(cashout_lines, turn_off_khata=True)
 
         # 4. Search and delete any remaining Khata transactions linked to these customers
-        khata_txs = self.env['fabric.khata.transaction'].sudo().search([('customer_id', 'in', cust_ids)])
         if khata_txs:
             khata_txs.with_context(bypass_24h_restriction=True).unlink()
 
         # 5. Search and delete visit notes linked to these customers
-        visit_notes = self.env['fabric.visit.note'].sudo().search([('customer_id', 'in', cust_ids)])
+        visit_notes = self.env['fabric.visit.note'].sudo().search([('customer_id', 'in', list(cust_ids))])
         if visit_notes:
             visit_notes.with_context(bypass_24h_restriction=True).unlink()
 

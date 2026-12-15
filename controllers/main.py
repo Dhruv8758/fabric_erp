@@ -524,7 +524,7 @@ class FabricErpController(http.Controller):
             cust_rec = False
             if c_name:
                 cust_rec = cust_model.search([('name', '=ilike', c_name), ('company_id', '=', company_id)], limit=1)
-                if not cust_rec and not is_silent:
+                if not cust_rec and not is_silent and bool(l.get('is_custom_customer')):
                     cust_rec = cust_model.create({'name': c_name, 'company_id': company_id})
                     
             prod_rec = False

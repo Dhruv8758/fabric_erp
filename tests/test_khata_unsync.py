@@ -115,3 +115,105 @@ class TestKhataUnsync(TransactionCase):
         self.assertEqual(manual_act.get('res_model'), 'fabric.customer')
         self.assertFalse(manual_tx.exists())
         self.assertAlmostEqual(self.customer.total_sales, 0.0)
+
+    def test_03_delete_customer_keeps_salesheet_entries_and_turns_khata_off(self):
+        """Deleting a customer deletes Khata records only, keeps all Daily Sheet lines, and turns Khata sync OFF."""
+        sheet = self.env['fabric.daily.sheet'].create({
+            'date': date(2026, 12, 12),
+            'company_id': self.company.id,
+        })
+        sale_line = self.env['fabric.daily.sale.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.customer.id,
+            'customer_name': self.customer.name,
+            'item_name': 'Cotton Fabric',
+            'qty': 10.0,
+            'price_per_unit': 100.0,
+            'total_price': 1000.0,
+            'is_unpaid': True,
+        })
+        cashin_line = self.env['fabric.daily.cashin.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.customer.id,
+            'customer_name': self.customer.name,
+            'note': 'Payment Received',
+            'money': 400.0,
+            'is_khata': True,
+        })
+        cashout_line = self.env['fabric.daily.cashout.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.customer.id,
+            'customer_name': self.customer.name,
+            'note': 'Unpaid Sale: Cotton Fabric',
+            'money': 1000.0,
+            'is_khata': True,
+        })
+        sibling_cashout = self.env['fabric.daily.cashout.line'].create({
+            'sheet_id': sheet.id,
+            'company_id': self.company.id,
+            'customer_id': self.other_customer.id,
+            'customer_name': self.other_customer.name,
+            'note': 'Sibling Cashout',
+            'money': 250.0,
+            'is_khata': True,
+        })
+        manual_tx = self.env['fabric.khata.transaction'].create({
+            'customer_id': self.customer.id,
+            'company_id': self.company.id,
+            'date': date(2026, 12, 12),
+            'entry_type': 'udhaar',
+            'particulars': 'Old Balance',
+            'payment_method': 'cash',
+            'amount': 200.0,
+        })
+
+        tx_in = cashin_line.khata_transaction_id
+        tx_out = cashout_line.khata_transaction_id
+        sibling_tx = sibling_cashout.khata_transaction_id
+        self.assertTrue(tx_in and tx_out and sibling_tx)
+
+        # Delete the customer Khata account
+        cust_id = self.customer.id
+        cust_name = self.customer.name
+        self.customer.action_delete_customer()
+
+        # Customer and all of its Khata transactions are deleted
+        self.assertFalse(self.env['fabric.customer'].browse(cust_id).exists())
+        self.assertFalse(tx_in.exists())
+        self.assertFalse(tx_out.exists())
+        self.assertFalse(manual_tx.exists())
+
+        # Daily Sales Sheet entries are NOT deleted; customer_name & totals remain intact
+        self.assertTrue(sale_line.exists())
+        self.assertFalse(sale_line.customer_id)
+        self.assertEqual(sale_line.customer_name, cust_name)
+        self.assertAlmostEqual(sale_line.total_price, 1000.0)
+        self.assertTrue(sale_line.is_unpaid)
+
+        self.assertTrue(cashin_line.exists())
+        self.assertFalse(cashin_line.customer_id)
+        self.assertEqual(cashin_line.customer_name, cust_name)
+        self.assertFalse(cashin_line.is_khata)
+        self.assertFalse(cashin_line.khata_transaction_id)
+        self.assertAlmostEqual(cashin_line.money, 400.0)
+
+        self.assertTrue(cashout_line.exists())
+        self.assertFalse(cashout_line.customer_id)
+        self.assertEqual(cashout_line.customer_name, cust_name)
+        self.assertFalse(cashout_line.is_khata)
+        self.assertFalse(cashout_line.khata_transaction_id)
+        self.assertAlmostEqual(cashout_line.money, 1000.0)
+
+        # Sheet totals remain untouched
+        self.assertAlmostEqual(sheet.total_sale, 1000.0)
+        self.assertAlmostEqual(sheet.total_cashin, 400.0)
+        self.assertAlmostEqual(sheet.total_cashout, 1250.0)
+
+        # Sibling customer's Khata sync remains ON
+        self.assertTrue(sibling_cashout.exists())
+        self.assertTrue(sibling_cashout.is_khata)
+        self.assertEqual(sibling_cashout.khata_transaction_id, sibling_tx)
+        self.assertTrue(sibling_tx.exists())

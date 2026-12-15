@@ -240,7 +240,7 @@ patch(FormController.prototype, {
     get deleteConfirmationDialogProps() {
         const props = super.deleteConfirmationDialogProps;
         if (this.model && this.model.root && this.model.root.resModel === "fabric.customer") {
-            props.body = _t("Warning: Deleting this customer will delete all Sale, Cash In, and Cash Out entries from the Sale Sheet and Khata. Are you sure you want to proceed?");
+            props.body = _t("Warning: Deleting this customer will delete their Khata account and Khata transactions, and turn Khata Sync OFF on linked Daily Sales Sheet entries (without deleting any entries from the Daily Sales Sheet). Are you sure you want to proceed?");
         }
         return props;
     },
@@ -250,7 +250,7 @@ patch(ListController.prototype, {
     get deleteConfirmationDialogProps() {
         const props = super.deleteConfirmationDialogProps;
         if (this.model && this.model.root && this.model.root.resModel === "fabric.customer") {
-            props.body = _t("Warning: Deleting this customer will delete all Sale, Cash In, and Cash Out entries from the Sale Sheet and Khata. Are you sure you want to proceed?");
+            props.body = _t("Warning: Deleting this customer will delete their Khata account and Khata transactions, and turn Khata Sync OFF on linked Daily Sales Sheet entries (without deleting any entries from the Daily Sales Sheet). Are you sure you want to proceed?");
         }
         return props;
     },
