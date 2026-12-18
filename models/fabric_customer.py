@@ -3,7 +3,7 @@ from odoo import models, fields, api, _
 
 class FabricCustomer(models.Model):
     _name = 'fabric.customer'
-    _inherit = ['fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
+    _inherit = ['fabric.realtime.mixin', 'fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Fabric Customer & Khata Master'
     _order = 'id asc'
 
@@ -96,7 +96,7 @@ class FabricCustomer(models.Model):
                 elif tx.entry_type == 'udhaar':
                     bal -= (tx.amount or 0.0)
                 if tx.running_balance != bal:
-                    tx.sudo().write({'running_balance': bal})
+                    tx.sudo().with_context(skip_fabric_bus_notify=True).write({'running_balance': bal})
 
     def action_view_ledger(self):
         self.ensure_one()

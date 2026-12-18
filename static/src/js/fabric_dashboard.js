@@ -74,11 +74,24 @@ export class FabricDashboard extends Component {
             this.timerInterval = setInterval(() => {
                 this.state.nowTimeTick = Date.now();
             }, 10000);
+            this._onFabricRefresh = (ev) => {
+                const detail = ev.detail || {};
+                if (!detail.manual && (this.state.showTempNoteModal || this.state.showVisitRollModal)) {
+                    return;
+                }
+                detail.handled = true;
+                detail.promises.push(this.loadDashboardData());
+            };
+            this.env.bus.addEventListener("FABRIC:REFRESH_VIEW", this._onFabricRefresh);
         });
 
         onWillUnmount(() => {
             if (this.timerInterval) {
                 clearInterval(this.timerInterval);
+            }
+            if (this._onFabricRefresh) {
+                this.env.bus.removeEventListener("FABRIC:REFRESH_VIEW", this._onFabricRefresh);
+                this._onFabricRefresh = null;
             }
         });
     }

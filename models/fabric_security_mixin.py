@@ -46,3 +46,52 @@ class FabricTimeLimitMixin(models.AbstractModel):
     def unlink(self):
         self._check_24h_restriction(action_name='delete')
         return super().unlink()
+
+
+class FabricRealtimeMixin(models.AbstractModel):
+    _name = 'fabric.realtime.mixin'
+    _description = 'Realtime Bus Sync Notification Mixin'
+
+    def _notify_fabric_change(self, company_ids=None):
+        """Broadcast lightweight change notifications so open Chrome App/PWA views auto-refresh."""
+        if self.env.context.get('install_mode') or self.env.context.get('skip_fabric_bus_notify'):
+            return
+        if 'bus.bus' not in self.env:
+            return
+        try:
+            group_user = self.env.ref('base.group_user', raise_if_not_found=False)
+            if not group_user:
+                return
+            cids = sorted({cid for cid in (company_ids or []) if cid})
+            self.env['bus.bus'].sudo()._sendone(
+                group_user,
+                'fabric_erp.data_changed',
+                {
+                    'model': self._name,
+                    'company_ids': cids,
+                },
+            )
+        except Exception:
+            pass
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        cids = records.mapped('company_id').ids if 'company_id' in records._fields else []
+        records._notify_fabric_change(cids)
+        return records
+
+    def write(self, vals):
+        has_company = 'company_id' in self._fields
+        cids = set(self.mapped('company_id').ids) if has_company else set()
+        res = super().write(vals)
+        if has_company:
+            cids.update(self.mapped('company_id').ids)
+        self._notify_fabric_change(cids)
+        return res
+
+    def unlink(self):
+        cids = set(self.mapped('company_id').ids) if 'company_id' in self._fields else set()
+        res = super().unlink()
+        self._notify_fabric_change(cids)
+        return res

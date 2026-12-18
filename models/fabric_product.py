@@ -5,7 +5,7 @@ class FabricProduct(models.Model):
     _description = 'Fabric Product'
     company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 
-    _inherit = ['mail.thread', 'mail.activity.mixin']
+    _inherit = ['fabric.realtime.mixin', 'mail.thread', 'mail.activity.mixin']
 
     name = fields.Char(string='Product Name', required=True, tracking=True)
     code = fields.Char(string='Product Code', tracking=True)
@@ -67,6 +67,7 @@ class FabricContainer(models.Model):
 
 class FabricProductStockEntry(models.Model):
     _name = 'fabric.product.stock.entry'
+    _inherit = ['fabric.realtime.mixin']
     _description = 'Product Stock Ledger Entry'
     company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 

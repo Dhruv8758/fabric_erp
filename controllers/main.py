@@ -774,6 +774,7 @@ class FabricErpController(http.Controller):
                 product._compute_quantity()
             if sheet:
                 sheet._compute_sheet_totals()
+                sheet._notify_fabric_change([company_id])
 
         products = request.env['fabric.product'].sudo().search_read(
             [('company_id', '=', company_id)],

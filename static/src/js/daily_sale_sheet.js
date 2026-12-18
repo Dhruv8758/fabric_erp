@@ -63,18 +63,7 @@ export class DailySaleSheetComponent extends Component {
         };
 
         onWillStart(async () => {
-            try {
-                const resProducts = await rpc("/fabric_erp/get_products");
-                this.state.products = resProducts || [];
-
-                const resCust = await rpc("/fabric_erp/get_customers");
-                this.state.customers = resCust || [];
-
-                const resUnits = await rpc("/fabric_erp/get_units");
-                this.state.units = resUnits || [];
-            } catch (e) {
-                console.error("Failed to load inventory/customer/unit items:", e);
-            }
+            await this.refreshMasterLists();
             await this.loadSheetByDate(this.state.date);
         });
 
@@ -97,6 +86,13 @@ export class DailySaleSheetComponent extends Component {
             window.addEventListener('wheel', this._wheelHandler, { passive: false });
             window.addEventListener('keydown', this._keydownHandler);
 
+            this._onFabricRefresh = (ev) => {
+                const detail = ev.detail || {};
+                detail.handled = true;
+                detail.promises.push(this.handleExternalRefresh(detail));
+            };
+            this.env.bus.addEventListener("FABRIC:REFRESH_VIEW", this._onFabricRefresh);
+
             const targetSection = window.fabric_target_section || 
                                   (this.props.action && this.props.action.context && this.props.action.context.target_section);
             if (targetSection) {
@@ -114,6 +110,10 @@ export class DailySaleSheetComponent extends Component {
             window.removeEventListener('beforeunload', this._beforeUnloadHandler);
             if (this._wheelHandler) window.removeEventListener('wheel', this._wheelHandler);
             if (this._keydownHandler) window.removeEventListener('keydown', this._keydownHandler);
+            if (this._onFabricRefresh) {
+                this.env.bus.removeEventListener("FABRIC:REFRESH_VIEW", this._onFabricRefresh);
+                this._onFabricRefresh = null;
+            }
             if (this.autoSaveTimer) {
                 clearTimeout(this.autoSaveTimer);
             }
@@ -121,6 +121,66 @@ export class DailySaleSheetComponent extends Component {
                 this.saveSheetSilently();
             }
         });
+    }
+
+    async refreshMasterLists() {
+        try {
+            const [resProducts, resCust, resUnits] = await Promise.all([
+                rpc("/fabric_erp/get_products"),
+                rpc("/fabric_erp/get_customers"),
+                rpc("/fabric_erp/get_units"),
+            ]);
+            if (Array.isArray(resProducts)) {
+                this.state.products = resProducts;
+            }
+            if (Array.isArray(resCust)) {
+                this.state.customers = resCust;
+            }
+            if (Array.isArray(resUnits)) {
+                this.state.units = resUnits;
+            }
+        } catch (e) {
+            console.error("Failed to refresh inventory/customer/unit items:", e);
+        }
+    }
+
+    async handleExternalRefresh(detail = {}) {
+        const manual = Boolean(detail.manual);
+        if (manual) {
+            if (this.autoSaveTimer) {
+                clearTimeout(this.autoSaveTimer);
+                this.autoSaveTimer = null;
+            }
+            if (this.state.saveStatus === 'unsaved' && !this.isSaving) {
+                await this.saveSheetSilently();
+            }
+            await this.refreshMasterLists();
+            await this.loadSheetByDate(this.state.date);
+            return;
+        }
+
+        if (this.isSaving || this.state.isPreviewModalOpen || this.state.showRollModal) {
+            return;
+        }
+        const masterOnlyModels = new Set(["fabric.customer", "fabric.product", "fabric.unit"]);
+        if (detail.reason === "bus" && masterOnlyModels.has(detail.model)) {
+            await this.refreshMasterLists();
+            return;
+        }
+        if (this.state.saveStatus === 'unsaved') {
+            return;
+        }
+        const activeEl = document.activeElement;
+        if (
+            activeEl &&
+            activeEl.closest &&
+            activeEl.closest('.daily-sale-sheet-container') &&
+            ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName)
+        ) {
+            return;
+        }
+        await this.refreshMasterLists();
+        await this.loadSheetByDate(this.state.date);
     }
 
     setWidthVal(val) {

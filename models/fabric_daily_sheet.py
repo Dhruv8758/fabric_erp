@@ -16,7 +16,7 @@ def _apply_sheet_company(env, vals_list):
 
 class FabricDailySheet(models.Model):
     _name = 'fabric.daily.sheet'
-    _inherit = ['fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
+    _inherit = ['fabric.realtime.mixin', 'fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Daily Sales Sheet'
     company_id = fields.Many2one('res.company', string='Company', required=True, index=True, default=lambda self: self.env.company)
 

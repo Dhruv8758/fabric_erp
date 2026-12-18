@@ -2,6 +2,7 @@ from odoo import models, fields, api
 
 class FabricUnit(models.Model):
     _name = 'fabric.unit'
+    _inherit = ['fabric.realtime.mixin']
     _description = 'Fabric Unit Master'
     _order = 'sequence asc, name asc'
 

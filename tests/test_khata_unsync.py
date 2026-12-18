@@ -217,3 +217,22 @@ class TestKhataUnsync(TransactionCase):
         self.assertTrue(sibling_cashout.is_khata)
         self.assertEqual(sibling_cashout.khata_transaction_id, sibling_tx)
         self.assertTrue(sibling_tx.exists())
+
+    def test_04_realtime_bus_notification_sent_on_record_changes(self):
+        """Creating or updating Fabric ERP records queues a bus notification for auto-refresh."""
+        last_bus = self.env['bus.bus'].sudo().search([], order='id desc', limit=1)
+        last_id = last_bus.id if last_bus else 0
+
+        cust = self.env['fabric.customer'].create({
+            'name': 'Bus Test Customer',
+            'company_id': self.company.id,
+        })
+        cust.write({'phone': '9999999999'})
+        self.env.cr.precommit.run()
+
+        new_bus = self.env['bus.bus'].sudo().search([
+            ('id', '>', last_id),
+            ('message', 'ilike', 'fabric_erp.data_changed'),
+        ])
+        self.assertTrue(new_bus)
+        self.assertIn('fabric.customer', new_bus[-1].message)

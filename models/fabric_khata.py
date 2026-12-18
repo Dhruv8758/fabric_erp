@@ -2,7 +2,7 @@ from odoo import models, fields, api, _
 
 class FabricKhataTransaction(models.Model):
     _name = 'fabric.khata.transaction'
-    _inherit = ['fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
+    _inherit = ['fabric.realtime.mixin', 'fabric.time.limit.mixin', 'mail.thread', 'mail.activity.mixin']
     _description = 'Customer Khata Transaction Entry'
     _order = 'date desc, id desc'
 
