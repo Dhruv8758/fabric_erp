@@ -1,14 +1,16 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <templates xml:space="preserve">
     <t t-name="fabric_erp.RefreshSystray" owl="1">
-        <div class="o_fabric_refresh_systray d-flex align-items-center">
+        <div class="o_fabric_refresh_systray">
             <button type="button"
-                    class="btn btn-link text-reset border-0 px-2 py-1 d-flex align-items-center gap-1 text-decoration-none"
+                    class="o_nav_entry border-0"
                     t-on-click="onRefreshClick"
                     t-att-disabled="state.isRefreshing"
+                    aria-label="Refresh"
                     title="Refresh current view (Shift+Click for full app reload)">
-                <i t-att-class="'fa fa-refresh ' + (state.isRefreshing ? 'fa-spin text-warning' : '')" style="font-size: 1.05rem;"/>
-                <span class="d-none d-lg-inline small fw-semibold">Refresh</span>
+                <i t-att-class="'fa fa-lg fa-refresh ' + (state.isRefreshing ? 'fa-spin text-warning' : '')"
+                   role="img"
+                   aria-label="Refresh"/>
             </button>
         </div>
     </t>
