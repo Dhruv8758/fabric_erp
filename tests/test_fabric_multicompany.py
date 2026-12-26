@@ -305,3 +305,67 @@ class TestFabricMultiCompany(HttpCase):
         self.assertEqual(sheet.sale_line_ids.customer_name, "Deleted Khata Cust")
         self.assertEqual(sheet.cashin_line_ids.customer_name, "Deleted Khata Cust")
         self.assertEqual(sheet.cashout_line_ids.customer_name, "Deleted Khata Cust")
+
+    def test_04_autosaved_lines_flagged_and_cleared_on_manual_save(self):
+        self.authenticate("fabric_user_both_test", "test_password_123")
+        self.opener.cookies.set("cids", str(self.company_a.id))
+
+        # 1. Manual save creates a normal (non-autosaved) line
+        res_manual = self._json_rpc(
+            "/fabric_erp/save_daily_sheet",
+            {
+                "date_str": "2026-12-05",
+                "last_balance": 0.0,
+                "sale_lines": [],
+                "cashin_lines": [],
+                "cashout_lines": [],
+                "shopexp_lines": [{"_uid": "se_1", "note": "Manual Tea", "money": 50.0}],
+                "homeexp_lines": [],
+                "is_silent": False,
+            },
+        )
+        sheet = self.env["fabric.daily.sheet"].sudo().browse(res_manual["sheet_id"])
+        manual_line = sheet.shopexp_line_ids[0]
+        self.assertFalse(manual_line.is_auto_saved)
+
+        # 2. Auto-save adds a second row -> only the auto-saved row becomes is_auto_saved=True
+        res_auto = self._json_rpc(
+            "/fabric_erp/save_daily_sheet",
+            {
+                "date_str": "2026-12-05",
+                "last_balance": 0.0,
+                "sale_lines": [],
+                "cashin_lines": [],
+                "cashout_lines": [],
+                "shopexp_lines": [
+                    {"_uid": "se_1", "id": manual_line.id, "note": "Manual Tea", "money": 50.0},
+                    {"_uid": "se_2", "note": "Auto Snacks", "money": 100.0},
+                ],
+                "homeexp_lines": [],
+                "is_silent": True,
+            },
+        )
+        shop_states = {s["_uid"]: s for s in res_auto["line_states"]["shopexpLines"]}
+        self.assertFalse(shop_states["se_1"]["is_auto_saved"])
+        self.assertTrue(shop_states["se_2"]["is_auto_saved"])
+
+        # 3. Manual save clears is_auto_saved back to False
+        res_manual2 = self._json_rpc(
+            "/fabric_erp/save_daily_sheet",
+            {
+                "date_str": "2026-12-05",
+                "last_balance": 0.0,
+                "sale_lines": [],
+                "cashin_lines": [],
+                "cashout_lines": [],
+                "shopexp_lines": [
+                    {"_uid": "se_1", "id": shop_states["se_1"]["id"], "note": "Manual Tea", "money": 50.0},
+                    {"_uid": "se_2", "id": shop_states["se_2"]["id"], "note": "Auto Snacks", "money": 100.0},
+                ],
+                "homeexp_lines": [],
+                "is_silent": False,
+            },
+        )
+        shop_states2 = {s["_uid"]: s for s in res_manual2["line_states"]["shopexpLines"]}
+        self.assertFalse(shop_states2["se_1"]["is_auto_saved"])
+        self.assertFalse(shop_states2["se_2"]["is_auto_saved"])

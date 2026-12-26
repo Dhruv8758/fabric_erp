@@ -95,6 +95,7 @@ class FabricDailySaleLine(models.Model):
     note = fields.Char(string='Note / Remarks')
     roll_meters_str = fields.Char(string='Roll Meters Breakdown')
     is_unpaid = fields.Boolean(string='Unpaid / Cash Out Sync', default=False)
+    is_auto_saved = fields.Boolean(string='Auto Saved', default=False, copy=False)
 
     @api.onchange('qty', 'price_per_unit')
     def _onchange_calc_total(self):
@@ -194,6 +195,7 @@ class FabricDailyCashinLine(models.Model):
     note = fields.Char(string='Name / Note')
     money = fields.Float(string='Money', required=True)
     is_khata = fields.Boolean(string='Khata Sync (Jama)', default=False)
+    is_auto_saved = fields.Boolean(string='Auto Saved', default=False, copy=False)
     khata_transaction_id = fields.Many2one('fabric.khata.transaction', string='Khata Entry', copy=False, ondelete='set null')
 
     def _sync_khata(self):
@@ -250,6 +252,7 @@ class FabricDailyCashoutLine(models.Model):
     note = fields.Char(string='Name / Note')
     money = fields.Float(string='Money', required=True)
     is_khata = fields.Boolean(string='Khata Sync (Udhaar)', default=False)
+    is_auto_saved = fields.Boolean(string='Auto Saved', default=False, copy=False)
     khata_transaction_id = fields.Many2one('fabric.khata.transaction', string='Khata Entry', copy=False, ondelete='set null')
 
     def _sync_khata(self):
@@ -303,6 +306,7 @@ class FabricDailyShopexpLine(models.Model):
     sequence = fields.Integer(string='No', default=1)
     note = fields.Char(string='Note', required=True)
     money = fields.Float(string='Money', required=True)
+    is_auto_saved = fields.Boolean(string='Auto Saved', default=False, copy=False)
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -321,6 +325,7 @@ class FabricDailyHomeexpLine(models.Model):
     sequence = fields.Integer(string='No', default=1)
     note = fields.Char(string='Note', required=True)
     money = fields.Float(string='Money', required=True)
+    is_auto_saved = fields.Boolean(string='Auto Saved', default=False, copy=False)
 
     @api.model_create_multi
     def create(self, vals_list):

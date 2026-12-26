@@ -514,6 +514,21 @@ export class DailySaleSheetComponent extends Component {
         return dt.toLocaleDateString('en-US', { weekday: 'long' });
     }
 
+    getRowClass(line) {
+        if (!line) return '';
+        if (line._is_highlighted) return 'fabric-highlight-row';
+        if (line.is_auto_saved) return 'fabric-autosaved-row';
+        return '';
+    }
+
+    getRowStyle(line) {
+        if (!line || line._is_highlighted || line.is_auto_saved) return '';
+        if (line.create_uid && line.create_uid === this.state.current_uid) {
+            return 'background-color: #f0f8ff;';
+        }
+        return '';
+    }
+
     parseNum(val) {
         return parseAmount(val);
     }
@@ -665,7 +680,7 @@ export class DailySaleSheetComponent extends Component {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     onCustomerChange(line) {
@@ -686,12 +701,12 @@ export class DailySaleSheetComponent extends Component {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     toggleUnpaidSale(line) {
         this.syncUnpaidCashoutEntry(line);
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     isCustomerDeleted(line) {
@@ -755,7 +770,7 @@ export class DailySaleSheetComponent extends Component {
         } else {
             line.is_khata = false;
         }
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     toggleKhataSync(line, entryType = 'jama') {
@@ -769,7 +784,7 @@ export class DailySaleSheetComponent extends Component {
         } else {
             line.is_khata = false;
         }
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     onToggleKhata(line) {
@@ -778,7 +793,7 @@ export class DailySaleSheetComponent extends Component {
             this.showKhataCustomerWarning(line);
             return;
         }
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     syncUnpaidCashoutEntry(line) {
@@ -1124,7 +1139,7 @@ export class DailySaleSheetComponent extends Component {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     addCashinRow() {
@@ -1148,7 +1163,7 @@ export class DailySaleSheetComponent extends Component {
 
     onCashinInput(line) {
         this.checkAndAutoAddCashinRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     onCashinChange(line) {
@@ -1185,7 +1200,7 @@ export class DailySaleSheetComponent extends Component {
 
     onCashoutInput(line) {
         this.checkAndAutoAddCashoutRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     onCashoutChange(line) {
@@ -1219,7 +1234,7 @@ export class DailySaleSheetComponent extends Component {
 
     onShopexpInput(line) {
         this.checkAndAutoAddShopexpRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     addHomeexpRow() {
@@ -1240,7 +1255,7 @@ export class DailySaleSheetComponent extends Component {
 
     onHomeexpInput(line) {
         this.checkAndAutoAddHomeexpRow();
-        this.triggerAutoSave();
+        this.triggerAutoSave(line);
     }
 
     onCustomerSelectChange(line, ev) {
@@ -1490,7 +1505,35 @@ export class DailySaleSheetComponent extends Component {
 
 
 
-    triggerAutoSave() {
+    _applyLineStates(lineStates, saveRev) {
+        if (!lineStates || typeof lineStates !== 'object') {
+            return;
+        }
+        const canApplyFlag = this._editRevision === saveRev;
+        const sections = ['saleLines', 'cashinLines', 'cashoutLines', 'shopexpLines', 'homeexpLines'];
+        for (const key of sections) {
+            const items = lineStates[key];
+            const rows = this.state[key];
+            if (!Array.isArray(items) || !Array.isArray(rows)) continue;
+            const rowByUid = new Map(rows.filter(r => r && r._uid).map(r => [r._uid, r]));
+            for (const item of items) {
+                const row = item._uid ? rowByUid.get(item._uid) : null;
+                if (row) {
+                    if (item.id) {
+                        row.id = item.id;
+                    }
+                    if (canApplyFlag) {
+                        row.is_auto_saved = Boolean(item.is_auto_saved);
+                    }
+                }
+            }
+        }
+    }
+
+    triggerAutoSave(line = null) {
+        if (line && typeof line === 'object') {
+            line.is_auto_saved = false;
+        }
         this._editRevision++;
         this._lastLocalEditAt = Date.now();
         this.state.saveStatus = 'unsaved';
@@ -1526,7 +1569,9 @@ export class DailySaleSheetComponent extends Component {
                 is_silent: true,
             });
             this._lastLocalSaveAt = Date.now();
-            if (res && res.sale_lines_data) {
+            if (res && res.line_states) {
+                this._applyLineStates(res.line_states, saveRev);
+            } else if (res && res.sale_lines_data) {
                 res.sale_lines_data.forEach((sData, idx) => {
                     if (this.state.saleLines[idx] && sData.id) {
                         this.state.saleLines[idx].id = sData.id;
@@ -2199,7 +2244,9 @@ export class DailySaleSheetComponent extends Component {
                 is_silent: false,
             });
             this._lastLocalSaveAt = Date.now();
-            if (res && res.sale_lines_data) {
+            if (res && res.line_states) {
+                this._applyLineStates(res.line_states, saveRev);
+            } else if (res && res.sale_lines_data) {
                 res.sale_lines_data.forEach((sData, idx) => {
                     if (this.state.saleLines[idx] && sData.id) {
                         this.state.saleLines[idx].id = sData.id;

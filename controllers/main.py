@@ -446,6 +446,7 @@ class FabricErpController(http.Controller):
                 'note': l.note or '',
                 'roll_meters_str': l.roll_meters_str or '',
                 'is_unpaid': l.is_unpaid or False,
+                'is_auto_saved': bool(l.is_auto_saved),
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.sale_line_ids],
@@ -455,6 +456,7 @@ class FabricErpController(http.Controller):
                 'note': l.note,
                 'money': l.money,
                 'is_khata': l.is_khata or False,
+                'is_auto_saved': bool(l.is_auto_saved),
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.cashin_line_ids],
@@ -464,6 +466,7 @@ class FabricErpController(http.Controller):
                 'note': l.note,
                 'money': l.money,
                 'is_khata': l.is_khata or False,
+                'is_auto_saved': bool(l.is_auto_saved),
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.cashout_line_ids],
@@ -471,6 +474,7 @@ class FabricErpController(http.Controller):
                 'id': l.id,
                 'note': l.note,
                 'money': l.money,
+                'is_auto_saved': bool(l.is_auto_saved),
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.shopexp_line_ids],
@@ -478,6 +482,7 @@ class FabricErpController(http.Controller):
                 'id': l.id,
                 'note': l.note,
                 'money': l.money,
+                'is_auto_saved': bool(l.is_auto_saved),
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.homeexp_line_ids],
@@ -498,13 +503,39 @@ class FabricErpController(http.Controller):
             except (ValueError, TypeError):
                 return 0.0
 
+        def _line_changed(rec, vals_dict):
+            for k, new_val in vals_dict.items():
+                if k == 'company_id':
+                    continue
+                old_val = rec[k]
+                if hasattr(old_val, 'id'):
+                    old_val = old_val.id or False
+                if isinstance(new_val, float) or isinstance(old_val, float):
+                    if abs(float(old_val or 0.0) - float(new_val or 0.0)) > 1e-6:
+                        return True
+                elif isinstance(new_val, bool) or isinstance(old_val, bool):
+                    if bool(old_val) != bool(new_val):
+                        return True
+                elif (old_val or '') != (new_val or ''):
+                    return True
+            return False
+
+        def _apply_autosave_flag(vals_dict, existing_rec):
+            if is_silent:
+                if not existing_rec or _line_changed(existing_rec, vals_dict):
+                    vals_dict['is_auto_saved'] = True
+            else:
+                vals_dict['is_auto_saved'] = False
+
         company_id = self._current_company_id()
         sheet_model = request.env['fabric.daily.sheet'].sudo()
         cust_model = request.env['fabric.customer'].sudo()
         
         sheet = sheet_model.search([('date', '=', date_str), ('company_id', '=', company_id)], limit=1)
 
-        existing_sale_ids = sheet.sale_line_ids.ids if sheet else []
+        existing_sale_map = {r.id: r for r in sheet.sale_line_ids} if sheet else {}
+        existing_sale_ids = list(existing_sale_map.keys())
+        sale_uid_refs = []
         processed_sale_lines = []
         for l in sale_lines:
             c_name = (l.get('customer_name') or '').strip()
@@ -549,16 +580,22 @@ class FabricErpController(http.Controller):
                 'is_unpaid': is_unpaid
             }
             line_id = l.get('id')
-            if line_id and line_id in existing_sale_ids:
+            existing_rec = existing_sale_map.get(line_id) if line_id in existing_sale_ids else None
+            _apply_autosave_flag(vals, existing_rec)
+            if existing_rec:
                 processed_sale_lines.append((1, line_id, vals))
                 existing_sale_ids.remove(line_id)
+                sale_uid_refs.append((l.get('_uid'), line_id))
             else:
                 processed_sale_lines.append((0, 0, vals))
+                sale_uid_refs.append((l.get('_uid'), None))
         
         for rem_id in existing_sale_ids:
             processed_sale_lines.append((2, rem_id, 0))
 
-        existing_cashin_ids = sheet.cashin_line_ids.ids if sheet else []
+        existing_cashin_map = {r.id: r for r in sheet.cashin_line_ids} if sheet else {}
+        existing_cashin_ids = list(existing_cashin_map.keys())
+        cashin_uid_refs = []
         processed_cashin_lines = []
         for l in cashin_lines:
             note_val = (l.get('note') or '').strip()
@@ -587,17 +624,23 @@ class FabricErpController(http.Controller):
                 'is_khata': is_khata
             }
             line_id = l.get('id')
-            if line_id and line_id in existing_cashin_ids:
+            existing_rec = existing_cashin_map.get(line_id) if line_id in existing_cashin_ids else None
+            _apply_autosave_flag(vals, existing_rec)
+            if existing_rec:
                 processed_cashin_lines.append((1, line_id, vals))
                 existing_cashin_ids.remove(line_id)
+                cashin_uid_refs.append((l.get('_uid'), line_id))
             else:
                 processed_cashin_lines.append((0, 0, vals))
+                cashin_uid_refs.append((l.get('_uid'), None))
                 
         for rem_id in existing_cashin_ids:
             processed_cashin_lines.append((2, rem_id, 0))
 
 
-        existing_cashout_ids = sheet.cashout_line_ids.ids if sheet else []
+        existing_cashout_map = {r.id: r for r in sheet.cashout_line_ids} if sheet else {}
+        existing_cashout_ids = list(existing_cashout_map.keys())
+        cashout_uid_refs = []
         processed_cashout_lines = []
         for l in cashout_lines:
             note_val = (l.get('note') or '').strip()
@@ -626,17 +669,23 @@ class FabricErpController(http.Controller):
                 'is_khata': is_khata
             }
             line_id = l.get('id')
-            if line_id and line_id in existing_cashout_ids:
+            existing_rec = existing_cashout_map.get(line_id) if line_id in existing_cashout_ids else None
+            _apply_autosave_flag(vals, existing_rec)
+            if existing_rec:
                 processed_cashout_lines.append((1, line_id, vals))
                 existing_cashout_ids.remove(line_id)
+                cashout_uid_refs.append((l.get('_uid'), line_id))
             else:
                 processed_cashout_lines.append((0, 0, vals))
+                cashout_uid_refs.append((l.get('_uid'), None))
                 
         for rem_id in existing_cashout_ids:
             processed_cashout_lines.append((2, rem_id, 0))
 
 
-        existing_shopexp_ids = sheet.shopexp_line_ids.ids if sheet else []
+        existing_shopexp_map = {r.id: r for r in sheet.shopexp_line_ids} if sheet else {}
+        existing_shopexp_ids = list(existing_shopexp_map.keys())
+        shopexp_uid_refs = []
         shopexp_lines_processed = []
         for l in shopexp_lines:
             n_val = (l.get('note') or '').strip()
@@ -649,17 +698,23 @@ class FabricErpController(http.Controller):
                 'money': m_val
             }
             line_id = l.get('id')
-            if line_id and line_id in existing_shopexp_ids:
+            existing_rec = existing_shopexp_map.get(line_id) if line_id in existing_shopexp_ids else None
+            _apply_autosave_flag(vals, existing_rec)
+            if existing_rec:
                 shopexp_lines_processed.append((1, line_id, vals))
                 existing_shopexp_ids.remove(line_id)
+                shopexp_uid_refs.append((l.get('_uid'), line_id))
             else:
                 shopexp_lines_processed.append((0, 0, vals))
+                shopexp_uid_refs.append((l.get('_uid'), None))
                 
         for rem_id in existing_shopexp_ids:
             shopexp_lines_processed.append((2, rem_id, 0))
 
 
-        existing_homeexp_ids = sheet.homeexp_line_ids.ids if sheet else []
+        existing_homeexp_map = {r.id: r for r in sheet.homeexp_line_ids} if sheet else {}
+        existing_homeexp_ids = list(existing_homeexp_map.keys())
+        homeexp_uid_refs = []
         homeexp_lines_processed = []
         for l in homeexp_lines:
             n_val = (l.get('note') or '').strip()
@@ -672,11 +727,15 @@ class FabricErpController(http.Controller):
                 'money': m_val
             }
             line_id = l.get('id')
-            if line_id and line_id in existing_homeexp_ids:
+            existing_rec = existing_homeexp_map.get(line_id) if line_id in existing_homeexp_ids else None
+            _apply_autosave_flag(vals, existing_rec)
+            if existing_rec:
                 homeexp_lines_processed.append((1, line_id, vals))
                 existing_homeexp_ids.remove(line_id)
+                homeexp_uid_refs.append((l.get('_uid'), line_id))
             else:
                 homeexp_lines_processed.append((0, 0, vals))
+                homeexp_uid_refs.append((l.get('_uid'), None))
                 
         for rem_id in existing_homeexp_ids:
             homeexp_lines_processed.append((2, rem_id, 0))
@@ -734,7 +793,31 @@ class FabricErpController(http.Controller):
             'customer_name': l.customer_name or '',
             'item_name': l.item_name or '',
             'qty': l.qty,
+            'is_auto_saved': bool(l.is_auto_saved),
         } for l in sheet.sale_line_ids]
+
+        def _build_line_states(records, uid_refs, existing_map):
+            rec_by_id = {r.id: r for r in records}
+            new_recs = [r for r in records if r.id not in existing_map]
+            new_iter = iter(new_recs)
+            states = []
+            for uid, known_id in uid_refs:
+                rec = rec_by_id.get(known_id) if known_id else next(new_iter, None)
+                if rec:
+                    states.append({
+                        '_uid': uid,
+                        'id': rec.id,
+                        'is_auto_saved': bool(rec.is_auto_saved),
+                    })
+            return states
+
+        line_states = {
+            'saleLines': _build_line_states(sheet.sale_line_ids, sale_uid_refs, existing_sale_map),
+            'cashinLines': _build_line_states(sheet.cashin_line_ids, cashin_uid_refs, existing_cashin_map),
+            'cashoutLines': _build_line_states(sheet.cashout_line_ids, cashout_uid_refs, existing_cashout_map),
+            'shopexpLines': _build_line_states(sheet.shopexp_line_ids, shopexp_uid_refs, existing_shopexp_map),
+            'homeexpLines': _build_line_states(sheet.homeexp_line_ids, homeexp_uid_refs, existing_homeexp_map),
+        }
 
         return {
             'status': 'success',
@@ -745,6 +828,7 @@ class FabricErpController(http.Controller):
             'write_time': write_time,
             'history_logs': history_logs,
             'sale_lines_data': saved_sale_lines,
+            'line_states': line_states,
             'products': products,
             'customers': customers
         }

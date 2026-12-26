@@ -112,6 +112,11 @@
                     font-size: 16px;
                     cursor: pointer;
                 }
+                .fabric-autosaved-row,
+                .fabric-autosaved-row > td {
+                    background-color: #fff5f8 !important;
+                    transition: background-color 0.35s ease;
+                }
 
                 /* Mobile Responsive Adjustments */
                 @media (max-width: 768px) {
@@ -422,7 +427,7 @@
                             </thead>
                             <tbody>
                                 <t t-foreach="state.saleLines" t-as="line" t-key="line._uid || line.id">
-                                    <tr t-att-class="line._is_highlighted ? 'fabric-highlight-row' : ''" t-att-style="line.create_uid and line.create_uid === state.current_uid ? 'background-color: #f0f8ff;' : ''">
+                                    <tr t-att-class="getRowClass(line)" t-att-style="getRowStyle(line)">
                                         <td>
                                             <t t-esc="line_index + 1"/>
                                             <t t-if="line.create_uid">
@@ -565,7 +570,7 @@
                             </thead>
                             <tbody>
                                 <t t-foreach="state.cashinLines" t-as="line" t-key="line._uid || line.id">
-                                    <tr t-att-class="line._is_highlighted ? 'fabric-highlight-row' : ''" t-att-style="line.create_uid and line.create_uid === state.current_uid ? 'background-color: #f0f8ff;' : ''">
+                                    <tr t-att-class="getRowClass(line)" t-att-style="getRowStyle(line)">
                                         <td>
                                             <t t-esc="line_index + 1"/>
                                             <t t-if="line.create_uid">
@@ -666,7 +671,7 @@
                             </thead>
                             <tbody>
                                 <t t-foreach="state.cashoutLines" t-as="line" t-key="line._uid || line.id">
-                                    <tr t-att-class="line._is_highlighted ? 'fabric-highlight-row' : ''" t-att-style="line.create_uid and line.create_uid === state.current_uid ? 'background-color: #f0f8ff;' : ''">
+                                    <tr t-att-class="getRowClass(line)" t-att-style="getRowStyle(line)">
                                         <td>
                                             <t t-esc="line_index + 1"/>
                                             <t t-if="line.create_uid">
@@ -772,7 +777,7 @@
                             </thead>
                             <tbody>
                                 <t t-foreach="state.shopexpLines" t-as="line" t-key="line._uid || line.id">
-                                    <tr t-att-style="line.create_uid and line.create_uid === state.current_uid ? 'background-color: #f0f8ff;' : ''">
+                                    <tr t-att-class="getRowClass(line)" t-att-style="getRowStyle(line)">
                                         <td>
                                             <t t-esc="line_index + 1"/>
                                             <t t-if="line.create_uid">
@@ -828,7 +833,7 @@
                             </thead>
                             <tbody>
                                 <t t-foreach="state.homeexpLines" t-as="line" t-key="line._uid || line.id">
-                                    <tr t-att-style="line.create_uid and line.create_uid === state.current_uid ? 'background-color: #f0f8ff;' : ''">
+                                    <tr t-att-class="getRowClass(line)" t-att-style="getRowStyle(line)">
                                         <td>
                                             <t t-esc="line_index + 1"/>
                                             <t t-if="line.create_uid">
