@@ -55,6 +55,10 @@ export class DailySaleSheetComponent extends Component {
 
         this.autoSaveTimer = null;
         this.isSaving = false;
+        this._editRevision = 0;
+        this._lastLocalEditAt = 0;
+        this._lastLocalSaveAt = 0;
+        this._sheetLoadToken = 0;
 
         this._beforeUnloadHandler = () => {
             if (this.state.saveStatus === 'unsaved') {
@@ -64,7 +68,7 @@ export class DailySaleSheetComponent extends Component {
 
         onWillStart(async () => {
             await this.refreshMasterLists();
-            await this.loadSheetByDate(this.state.date);
+            await this.loadSheetByDate(this.state.date, { force: true });
         });
 
         onMounted(() => {
@@ -155,11 +159,11 @@ export class DailySaleSheetComponent extends Component {
                 await this.saveSheetSilently();
             }
             await this.refreshMasterLists();
-            await this.loadSheetByDate(this.state.date);
+            await this.loadSheetByDate(this.state.date, { force: true });
             return;
         }
 
-        if (this.isSaving || this.state.isPreviewModalOpen || this.state.showRollModal) {
+        if (this.isSaving || this.state.isPreviewModalOpen || this.state.showRollModal || this.state.showRollBreakdownModal) {
             return;
         }
         const masterOnlyModels = new Set(["fabric.customer", "fabric.product", "fabric.unit"]);
@@ -167,20 +171,23 @@ export class DailySaleSheetComponent extends Component {
             await this.refreshMasterLists();
             return;
         }
-        if (this.state.saveStatus === 'unsaved') {
+        if (detail.reason === "bus" && Date.now() - (this._lastLocalSaveAt || 0) < 4000) {
+            return;
+        }
+        if (this.state.saveStatus !== 'saved' || Date.now() - (this._lastLocalEditAt || 0) < 4000) {
             return;
         }
         const activeEl = document.activeElement;
         if (
             activeEl &&
             activeEl.closest &&
-            activeEl.closest('.daily-sale-sheet-container') &&
+            activeEl.closest('.o_daily_sale_sheet_page') &&
             ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName)
         ) {
             return;
         }
         await this.refreshMasterLists();
-        await this.loadSheetByDate(this.state.date);
+        await this.loadSheetByDate(this.state.date, { force: false });
     }
 
     setWidthVal(val) {
@@ -197,7 +204,10 @@ export class DailySaleSheetComponent extends Component {
         this.setWidthVal(val + '%');
     }
 
-    async loadSheetByDate(dateStr) {
+    async loadSheetByDate(dateStr, { force = false } = {}) {
+        const loadToken = ++this._sheetLoadToken;
+        const startEditRev = this._editRevision;
+        const targetDate = dateStr;
         try {
             // Refresh customer master list so any newly created or deleted customer in Customer Khata is immediately reflected
             try {
@@ -210,6 +220,21 @@ export class DailySaleSheetComponent extends Component {
             }
 
             const data = await rpc("/fabric_erp/get_daily_sheet_by_date", { date_str: dateStr });
+            if (this._sheetLoadToken !== loadToken || this.state.date !== targetDate) {
+                return;
+            }
+            if (!force) {
+                const activeEl = document.activeElement;
+                const isEditingSheet = Boolean(
+                    activeEl &&
+                    activeEl.closest &&
+                    activeEl.closest('.o_daily_sale_sheet_page') &&
+                    ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName)
+                );
+                if (isEditingSheet || this._editRevision !== startEditRev || this.state.saveStatus !== 'saved') {
+                    return;
+                }
+            }
             const cleanZero = (val) => (val === 0 || val === '0' || val === 0.0 || !val) ? '' : val;
             if (data && data.exists) {
                 this.state.current_uid = data.current_uid;
@@ -442,7 +467,7 @@ export class DailySaleSheetComponent extends Component {
             }
             this.state.date = today;
             globalLastSelectedDate = this.state.date;
-            await this.loadSheetByDate(this.state.date);
+            await this.loadSheetByDate(this.state.date, { force: true });
         }
     }
 
@@ -465,7 +490,7 @@ export class DailySaleSheetComponent extends Component {
         const day = String(dt.getDate()).padStart(2, '0');
         this.state.date = `${year}-${month}-${day}`;
         globalLastSelectedDate = this.state.date;
-        await this.loadSheetByDate(this.state.date);
+        await this.loadSheetByDate(this.state.date, { force: true });
     }
 
     async onDateChange(ev) {
@@ -474,7 +499,7 @@ export class DailySaleSheetComponent extends Component {
         }
         this.state.date = ev.target.value;
         globalLastSelectedDate = this.state.date;
-        await this.loadSheetByDate(this.state.date);
+        await this.loadSheetByDate(this.state.date, { force: true });
     }
 
     get dayName() {
@@ -1062,10 +1087,12 @@ export class DailySaleSheetComponent extends Component {
         const isDbId = removed && removed.id && typeof removed.id === 'number' && Number.isInteger(removed.id);
         if (isDbId) {
             try {
+                this._lastLocalSaveAt = Date.now();
                 const res = await rpc("/fabric_erp/delete_sale_line", {
                     line_id: removed.id,
                     increase_stock: true,
                 });
+                this._lastLocalSaveAt = Date.now();
                 if (res && res.products) {
                     this.state.products = res.products;
                 }
@@ -1464,6 +1491,8 @@ export class DailySaleSheetComponent extends Component {
 
 
     triggerAutoSave() {
+        this._editRevision++;
+        this._lastLocalEditAt = Date.now();
         this.state.saveStatus = 'unsaved';
         if (this.autoSaveTimer) {
             clearTimeout(this.autoSaveTimer);
@@ -1482,6 +1511,8 @@ export class DailySaleSheetComponent extends Component {
     async saveSheetSilently() {
         if (this.isSaving) return;
         this.isSaving = true;
+        const saveRev = this._editRevision;
+        this._lastLocalSaveAt = Date.now();
         this.state.saveStatus = 'saving';
         try {
             const res = await rpc("/fabric_erp/save_daily_sheet", {
@@ -1494,6 +1525,7 @@ export class DailySaleSheetComponent extends Component {
                 homeexp_lines: this.state.homeexpLines,
                 is_silent: true,
             });
+            this._lastLocalSaveAt = Date.now();
             if (res && res.sale_lines_data) {
                 res.sale_lines_data.forEach((sData, idx) => {
                     if (this.state.saleLines[idx] && sData.id) {
@@ -1520,7 +1552,12 @@ export class DailySaleSheetComponent extends Component {
             this.state.cashinLines.forEach(l => { if (l.customer_name) l.is_custom_customer = false; });
             this.state.cashoutLines.forEach(l => { if (l.customer_name) l.is_custom_customer = false; });
 
-            this.state.saveStatus = 'saved';
+            if (this._editRevision === saveRev) {
+                this.state.saveStatus = 'saved';
+            } else {
+                this.state.saveStatus = 'unsaved';
+                this.triggerAutoSave();
+            }
         } catch (e) {
             console.error("Auto-save failed", e);
             this.state.saveStatus = 'unsaved';
@@ -2147,6 +2184,8 @@ export class DailySaleSheetComponent extends Component {
         if (this.autoSaveTimer) {
             clearTimeout(this.autoSaveTimer);
         }
+        const saveRev = this._editRevision;
+        this._lastLocalSaveAt = Date.now();
         this.state.saveStatus = 'saving';
         try {
             const res = await rpc("/fabric_erp/save_daily_sheet", {
@@ -2159,6 +2198,7 @@ export class DailySaleSheetComponent extends Component {
                 homeexp_lines: this.state.homeexpLines,
                 is_silent: false,
             });
+            this._lastLocalSaveAt = Date.now();
             if (res && res.sale_lines_data) {
                 res.sale_lines_data.forEach((sData, idx) => {
                     if (this.state.saleLines[idx] && sData.id) {
@@ -2183,7 +2223,12 @@ export class DailySaleSheetComponent extends Component {
             this.state.cashinLines.forEach(l => { if (l.customer_name) l.is_custom_customer = false; });
             this.state.cashoutLines.forEach(l => { if (l.customer_name) l.is_custom_customer = false; });
 
-            this.state.saveStatus = 'saved';
+            if (this._editRevision === saveRev) {
+                this.state.saveStatus = 'saved';
+            } else {
+                this.state.saveStatus = 'unsaved';
+                this.triggerAutoSave();
+            }
             if (this.notification) {
                 this.notification.add("Daily Sales Sheet Saved Successfully to Realtime Database!", { type: "success" });
             }

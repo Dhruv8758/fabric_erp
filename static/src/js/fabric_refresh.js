@@ -93,7 +93,8 @@ patch(KanbanController.prototype, {
 export const fabricRefreshService = {
     dependencies: ["action", "bus_service", "company"],
     start(env, { action, bus_service, company }) {
-        let lastRefreshAt = 0;
+        let lastRefreshAt = Date.now();
+        let needsFocusRefresh = false;
         let activePromise = null;
         let busDebounceTimer = null;
         let pendingBusPayload = null;
@@ -134,6 +135,9 @@ export const fabricRefreshService = {
         }
 
         function triggerFocusRefresh() {
+            if (!needsFocusRefresh) {
+                return;
+            }
             if (document.visibilityState && document.visibilityState !== "visible") {
                 return;
             }
@@ -143,6 +147,7 @@ export const fabricRefreshService = {
             if (Date.now() - lastRefreshAt < 2000) {
                 return;
             }
+            needsFocusRefresh = false;
             refreshCurrentView({ manual: false, reason: "focus" });
         }
 
@@ -179,10 +184,21 @@ export const fabricRefreshService = {
             }, 650);
         }
 
+        window.addEventListener("blur", () => {
+            needsFocusRefresh = true;
+        });
         window.addEventListener("focus", triggerFocusRefresh);
-        document.addEventListener("visibilitychange", triggerFocusRefresh);
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "hidden") {
+                needsFocusRefresh = true;
+            } else {
+                triggerFocusRefresh();
+            }
+        });
 
         env.bus.addEventListener("ACTION_MANAGER:UI-UPDATED", () => {
+            needsFocusRefresh = false;
+            lastRefreshAt = Date.now();
             if (pendingBusPayload) {
                 const payload = pendingBusPayload;
                 setTimeout(() => {
