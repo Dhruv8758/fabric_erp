@@ -517,16 +517,21 @@ export class DailySaleSheetComponent extends Component {
     getRowClass(line) {
         if (!line) return '';
         if (line._is_highlighted) return 'fabric-highlight-row';
-        if (line.is_auto_saved) return 'fabric-autosaved-row';
         return '';
     }
 
     getRowStyle(line) {
-        if (!line || line._is_highlighted || line.is_auto_saved) return '';
+        if (!line || line._is_highlighted) return '';
         if (line.create_uid && line.create_uid === this.state.current_uid) {
             return 'background-color: #f0f8ff;';
         }
         return '';
+    }
+
+    getCellClass(line, fieldKey, baseClass = '') {
+        const isAuto = Array.isArray(line?.auto_saved_fields) && line.auto_saved_fields.includes(fieldKey);
+        if (!isAuto) return baseClass;
+        return baseClass ? `${baseClass} fabric-autosaved-cell` : 'fabric-autosaved-cell';
     }
 
     parseNum(val) {
@@ -549,9 +554,9 @@ export class DailySaleSheetComponent extends Component {
             line[fieldName] = val;
         });
         if (recalcRow) {
-            this.updateSaleRow(line);
+            this.updateSaleRow(line, fieldName);
         } else {
-            this.onSaleLineChange(line);
+            this.onSaleLineChange(line, fieldName);
         }
     }
 
@@ -680,7 +685,7 @@ export class DailySaleSheetComponent extends Component {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, 'customer_name');
     }
 
     onCustomerChange(line) {
@@ -696,17 +701,17 @@ export class DailySaleSheetComponent extends Component {
         }
     }
 
-    onSaleLineChange(line) {
+    onSaleLineChange(line, fieldKey = null) {
         if (line.is_unpaid) {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     toggleUnpaidSale(line) {
         this.syncUnpaidCashoutEntry(line);
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, 'is_unpaid');
     }
 
     isCustomerDeleted(line) {
@@ -770,7 +775,7 @@ export class DailySaleSheetComponent extends Component {
         } else {
             line.is_khata = false;
         }
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, 'is_khata');
     }
 
     toggleKhataSync(line, entryType = 'jama') {
@@ -784,7 +789,7 @@ export class DailySaleSheetComponent extends Component {
         } else {
             line.is_khata = false;
         }
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, 'is_khata');
     }
 
     onToggleKhata(line) {
@@ -793,7 +798,7 @@ export class DailySaleSheetComponent extends Component {
             this.showKhataCustomerWarning(line);
             return;
         }
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, 'is_khata');
     }
 
     syncUnpaidCashoutEntry(line) {
@@ -920,7 +925,7 @@ export class DailySaleSheetComponent extends Component {
                 }
             }
         }
-        this.updateSaleRow(line);
+        this.updateSaleRow(line, 'item_name');
     }
 
     onItemChange(line, ev) {
@@ -986,7 +991,7 @@ export class DailySaleSheetComponent extends Component {
             this.state.activeRollLine.qty = parseFloat(sum.toFixed(2));
             this.state.activeRollLine.roll_qty = validMeters.length || this.state.tempRollMeters.length;
             this.state.activeRollLine.roll_meters_str = validMeters.map(m => parseFloat(m)).join(" + ");
-            this.updateSaleRow(this.state.activeRollLine);
+            this.updateSaleRow(this.state.activeRollLine, 'roll_qty');
         }
         this.closeRollBreakdownModal();
     }
@@ -1127,7 +1132,7 @@ export class DailySaleSheetComponent extends Component {
         this.triggerAutoSave();
     }
 
-    updateSaleRow(line) {
+    updateSaleRow(line, fieldKey = null) {
         const q = this.parseNum(line.qty);
         const p = this.parseNum(line.price);
         if (!isNaN(q) && !isNaN(p) && q > 0 && p > 0) {
@@ -1139,7 +1144,7 @@ export class DailySaleSheetComponent extends Component {
             this.syncUnpaidCashoutEntry(line);
         }
         this.checkAndAutoAddSaleRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     addCashinRow() {
@@ -1161,9 +1166,9 @@ export class DailySaleSheetComponent extends Component {
         }
     }
 
-    onCashinInput(line) {
+    onCashinInput(line, fieldKey = 'customer_name') {
         this.checkAndAutoAddCashinRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     onCashinChange(line) {
@@ -1198,9 +1203,9 @@ export class DailySaleSheetComponent extends Component {
         }
     }
 
-    onCashoutInput(line) {
+    onCashoutInput(line, fieldKey = 'customer_name') {
         this.checkAndAutoAddCashoutRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     onCashoutChange(line) {
@@ -1232,9 +1237,9 @@ export class DailySaleSheetComponent extends Component {
         }
     }
 
-    onShopexpInput(line) {
+    onShopexpInput(line, fieldKey = null) {
         this.checkAndAutoAddShopexpRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     addHomeexpRow() {
@@ -1253,9 +1258,9 @@ export class DailySaleSheetComponent extends Component {
         }
     }
 
-    onHomeexpInput(line) {
+    onHomeexpInput(line, fieldKey = null) {
         this.checkAndAutoAddHomeexpRow();
-        this.triggerAutoSave(line);
+        this.triggerAutoSave(line, fieldKey);
     }
 
     onCustomerSelectChange(line, ev) {
@@ -1481,7 +1486,7 @@ export class DailySaleSheetComponent extends Component {
                     line.price = formatAmountState(res.price_per_unit);
                 }
                 line.is_custom_item = false;
-                this.updateSaleRow(line);
+                this.updateSaleRow(line, 'item_name');
                 if (this.notification) {
                     this.notification.add("Product Created: " + res.name, { type: "success" });
                 }
@@ -1524,15 +1529,22 @@ export class DailySaleSheetComponent extends Component {
                     }
                     if (canApplyFlag) {
                         row.is_auto_saved = Boolean(item.is_auto_saved);
+                        row.auto_saved_fields = Array.isArray(item.auto_saved_fields) ? item.auto_saved_fields : [];
                     }
                 }
             }
         }
     }
 
-    triggerAutoSave(line = null) {
+    triggerAutoSave(line = null, fieldKey = null) {
         if (line && typeof line === 'object') {
             line.is_auto_saved = false;
+            if (fieldKey && Array.isArray(line.auto_saved_fields)) {
+                line.auto_saved_fields = line.auto_saved_fields.filter(f => f !== fieldKey);
+                if (fieldKey === 'qty' || fieldKey === 'price') {
+                    line.auto_saved_fields = line.auto_saved_fields.filter(f => f !== 'total');
+                }
+            }
         }
         this._editRevision++;
         this._lastLocalEditAt = Date.now();

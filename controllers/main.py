@@ -447,6 +447,7 @@ class FabricErpController(http.Controller):
                 'roll_meters_str': l.roll_meters_str or '',
                 'is_unpaid': l.is_unpaid or False,
                 'is_auto_saved': bool(l.is_auto_saved),
+                'auto_saved_fields': [f for f in (l.auto_saved_fields or '').split(',') if f],
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.sale_line_ids],
@@ -457,6 +458,7 @@ class FabricErpController(http.Controller):
                 'money': l.money,
                 'is_khata': l.is_khata or False,
                 'is_auto_saved': bool(l.is_auto_saved),
+                'auto_saved_fields': [f for f in (l.auto_saved_fields or '').split(',') if f],
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.cashin_line_ids],
@@ -467,6 +469,7 @@ class FabricErpController(http.Controller):
                 'money': l.money,
                 'is_khata': l.is_khata or False,
                 'is_auto_saved': bool(l.is_auto_saved),
+                'auto_saved_fields': [f for f in (l.auto_saved_fields or '').split(',') if f],
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.cashout_line_ids],
@@ -475,6 +478,7 @@ class FabricErpController(http.Controller):
                 'note': l.note,
                 'money': l.money,
                 'is_auto_saved': bool(l.is_auto_saved),
+                'auto_saved_fields': [f for f in (l.auto_saved_fields or '').split(',') if f],
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.shopexp_line_ids],
@@ -483,6 +487,7 @@ class FabricErpController(http.Controller):
                 'note': l.note,
                 'money': l.money,
                 'is_auto_saved': bool(l.is_auto_saved),
+                'auto_saved_fields': [f for f in (l.auto_saved_fields or '').split(',') if f],
                 'create_uid': l.create_uid.id if l.create_uid else False,
                 'create_uid_name': l.create_uid.name if l.create_uid else 'System'
             } for l in sheet.homeexp_line_ids],
@@ -503,29 +508,66 @@ class FabricErpController(http.Controller):
             except (ValueError, TypeError):
                 return 0.0
 
-        def _line_changed(rec, vals_dict):
+        field_key_alias = {
+            'price_per_unit': 'price',
+            'total_price': 'total',
+            'roll_meters_str': 'roll_qty',
+        }
+        ignored_diff_fields = {'company_id', 'customer_id', 'product_id', 'unit'}
+
+        def _changed_field_keys(rec, vals_dict):
+            changed = []
             for k, new_val in vals_dict.items():
-                if k == 'company_id':
+                if k in ('company_id', 'customer_id', 'product_id'):
                     continue
                 old_val = rec[k]
                 if hasattr(old_val, 'id'):
                     old_val = old_val.id or False
+                is_diff = False
                 if isinstance(new_val, float) or isinstance(old_val, float):
-                    if abs(float(old_val or 0.0) - float(new_val or 0.0)) > 1e-6:
-                        return True
+                    is_diff = abs(float(old_val or 0.0) - float(new_val or 0.0)) > 1e-6
                 elif isinstance(new_val, bool) or isinstance(old_val, bool):
-                    if bool(old_val) != bool(new_val):
-                        return True
-                elif (old_val or '') != (new_val or ''):
-                    return True
-            return False
+                    is_diff = bool(old_val) != bool(new_val)
+                else:
+                    is_diff = (old_val or '') != (new_val or '')
+                if is_diff:
+                    changed.append(field_key_alias.get(k, k))
+            return changed
+
+        def _filled_field_keys(vals_dict):
+            filled = []
+            for k, val in vals_dict.items():
+                if k in ignored_diff_fields:
+                    continue
+                has_val = False
+                if isinstance(val, bool):
+                    has_val = val
+                elif isinstance(val, (int, float)):
+                    has_val = abs(float(val or 0.0)) > 1e-6
+                else:
+                    has_val = bool(str(val or '').strip())
+                if has_val:
+                    key = field_key_alias.get(k, k)
+                    if key not in filled:
+                        filled.append(key)
+            return filled
 
         def _apply_autosave_flag(vals_dict, existing_rec):
             if is_silent:
-                if not existing_rec or _line_changed(existing_rec, vals_dict):
-                    vals_dict['is_auto_saved'] = True
+                if existing_rec:
+                    changed = _changed_field_keys(existing_rec, vals_dict)
+                    if changed:
+                        prev = [f for f in (existing_rec.auto_saved_fields or '').split(',') if f]
+                        merged = list(dict.fromkeys(prev + changed))
+                        vals_dict['is_auto_saved'] = True
+                        vals_dict['auto_saved_fields'] = ','.join(merged)
+                else:
+                    filled = _filled_field_keys(vals_dict)
+                    vals_dict['is_auto_saved'] = bool(filled)
+                    vals_dict['auto_saved_fields'] = ','.join(filled)
             else:
                 vals_dict['is_auto_saved'] = False
+                vals_dict['auto_saved_fields'] = ''
 
         company_id = self._current_company_id()
         sheet_model = request.env['fabric.daily.sheet'].sudo()
@@ -808,6 +850,7 @@ class FabricErpController(http.Controller):
                         '_uid': uid,
                         'id': rec.id,
                         'is_auto_saved': bool(rec.is_auto_saved),
+                        'auto_saved_fields': [f for f in (rec.auto_saved_fields or '').split(',') if f],
                     })
             return states
 

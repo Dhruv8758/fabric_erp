@@ -112,10 +112,12 @@
                     font-size: 16px;
                     cursor: pointer;
                 }
-                .fabric-autosaved-row,
-                .fabric-autosaved-row > td {
-                    background-color: #fff5f8 !important;
+                .fabric-autosaved-cell {
+                    background-color: #fff0f5 !important;
                     transition: background-color 0.35s ease;
+                }
+                td.fabric-autosaved-cell .form-select:not(.bg-danger-subtle) {
+                    background-color: transparent !important;
                 }
 
                 /* Mobile Responsive Adjustments */
@@ -441,7 +443,7 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td class="text-start" style="min-width: 160px;">
+                                        <td t-att-class="getCellClass(line, 'customer_name', 'text-start')" style="min-width: 160px;">
                                             <t t-if="!line.is_custom_customer">
                                                 <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCustomerSelectChange(line, ev)">
                                                     <option value="">-- Select Customer (Khata) --</option>
@@ -469,11 +471,11 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td>
-                                            <input type="number" t-model="line.roll_qty" t-on-input="() => this.updateSaleRow(line)" step="any" placeholder="Roll Qty"/>
+                                        <td t-att-class="getCellClass(line, 'roll_qty')">
+                                            <input type="number" t-model="line.roll_qty" t-on-input="() => this.updateSaleRow(line, 'roll_qty')" step="any" placeholder="Roll Qty"/>
                                             <button class="btn btn-sm btn-link p-0 no-print fw-bold text-primary text-decoration-none" style="font-size:10px;" t-on-click="() => this.openRollBreakdownModal(line)" title="Click to enter individual meters for each roll">📐 Meters</button>
                                         </td>
-                                        <td class="text-start" style="min-width: 160px;">
+                                        <td t-att-class="getCellClass(line, 'item_name', 'text-start')" style="min-width: 160px;">
                                             <t t-if="!line.is_custom_item">
                                                 <select class="form-select form-select-sm border text-dark fw-bold" t-model="line.item_name" t-on-change="(ev) => this.onItemSelectChange(line, ev)">
                                                     <option value="">-- Select Product --</option>
@@ -494,14 +496,14 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td>
-                                            <input type="number" t-model="line.qty" t-on-input="() => this.updateSaleRow(line)" step="any" placeholder="Meter Qty"/>
+                                        <td t-att-class="getCellClass(line, 'qty')">
+                                            <input type="number" t-model="line.qty" t-on-input="() => this.updateSaleRow(line, 'qty')" step="any" placeholder="Meter Qty"/>
                                             <t t-if="line.roll_meters_str">
                                                 <span class="d-block text-primary fw-bold" style="font-size:9px;" title="Roll breakdown">(<t t-esc="line.roll_meters_str"/> m)</span>
                                             </t>
                                         </td>
-                                        <td>
-                                            <select t-model="line.unit" t-on-change="() => this.onSaleLineChange(line)">
+                                        <td t-att-class="getCellClass(line, 'unit')">
+                                            <select t-model="line.unit" t-on-change="() => this.onSaleLineChange(line, 'unit')">
                                                 <t t-if="state.units &amp;&amp; state.units.length">
                                                     <t t-foreach="state.units" t-as="u" t-key="u.id || u.name">
                                                         <option t-att-value="u.name" t-esc="u.name"/>
@@ -516,10 +518,10 @@
                                                 </t>
                                             </select>
                                         </td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.price" t-on-input="(ev) => this.onSaleAmountInput(ev, line, 'price', true)" placeholder="Price"/></td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.total" t-on-input="(ev) => this.onSaleAmountInput(ev, line, 'total', false)" class="fw-bold text-success" placeholder="Total"/></td>
-                                        <td><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onSaleLineChange(line)" placeholder="Note / Remarks"/></td>
-                                        <td class="text-center">
+                                        <td t-att-class="getCellClass(line, 'price')"><input type="text" inputmode="decimal" t-att-value="line.price" t-on-input="(ev) => this.onSaleAmountInput(ev, line, 'price', true)" placeholder="Price"/></td>
+                                        <td t-att-class="getCellClass(line, 'total')"><input type="text" inputmode="decimal" t-att-value="line.total" t-on-input="(ev) => this.onSaleAmountInput(ev, line, 'total', false)" class="fw-bold text-success" placeholder="Total"/></td>
+                                        <td t-att-class="getCellClass(line, 'note')"><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onSaleLineChange(line, 'note')" placeholder="Note / Remarks"/></td>
+                                        <td t-att-class="getCellClass(line, 'is_unpaid', 'text-center')">
                                             <div class="form-check form-switch d-inline-block m-0 align-middle">
                                                 <input class="form-check-input" type="checkbox" role="switch" t-model="line.is_unpaid" t-on-change="() => this.toggleUnpaidSale(line)" title="Toggle Unpaid to Sync with Cash Out"/>
                                             </div>
@@ -584,7 +586,7 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td class="text-start" style="min-width: 170px;">
+                                        <td t-att-class="getCellClass(line, 'customer_name', 'text-start')" style="min-width: 170px;">
                                             <t t-if="!line.is_custom_customer">
                                                 <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCashinSelectChange(line, ev)">
                                                     <option value="">-- Select Customer --</option>
@@ -606,17 +608,17 @@
                                             </t>
                                             <t t-if="line.is_custom_customer">
                                                 <div class="input-group input-group-sm">
-                                                    <input type="text" class="form-control text-start border-primary" t-model="line.customer_name" t-on-input="() => this.onCashinInput(line)" t-on-change="() => this.onCashinChange(line)" t-on-keydown="(ev) => ev.key === 'Enter' and this.saveCustomCashinCustomer(line)" placeholder="Enter Customer Name"/>
+                                                    <input type="text" class="form-control text-start border-primary" t-model="line.customer_name" t-on-input="() => this.onCashinInput(line, 'customer_name')" t-on-change="() => this.onCashinChange(line)" t-on-keydown="(ev) => ev.key === 'Enter' and this.saveCustomCashinCustomer(line)" placeholder="Enter Customer Name"/>
                                                     <button class="btn btn-success py-0 px-2 fw-bold" t-on-click="() => this.saveCustomCashinCustomer(line)" title="Save Customer">✓</button>
                                                     <button class="btn btn-outline-secondary py-0 px-2" t-on-click="() => this.cancelCustomCashin(line)" title="Back to list">✕</button>
                                                 </div>
                                             </t>
                                         </td>
-                                        <td>
-                                            <input type="text" class="form-control form-control-sm text-start" t-model="line.note" t-on-input="() => this.onCashinInput(line)" placeholder="Note"/>
+                                        <td t-att-class="getCellClass(line, 'note')">
+                                            <input type="text" class="form-control form-control-sm text-start" t-model="line.note" t-on-input="() => this.onCashinInput(line, 'note')" placeholder="Note"/>
                                         </td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onCashinInput(line))" placeholder="Money"/></td>
-                                        <td class="text-center align-middle">
+                                        <td t-att-class="getCellClass(line, 'money')"><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onCashinInput(line, 'money'))" placeholder="Money"/></td>
+                                        <td t-att-class="getCellClass(line, 'is_khata', 'text-center align-middle')">
                                             <div class="d-flex align-items-center justify-content-center gap-1">
                                                 <div class="form-check form-switch d-inline-block m-0 align-middle">
                                                     <input class="form-check-input" type="checkbox" role="switch" t-att-checked="line.is_khata" t-on-click="(ev) => this.onKhataCheckboxClick(line, ev, 'jama')" title="Toggle Khata Jama (Credit Entry)"/>
@@ -685,7 +687,7 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td class="text-start" style="min-width: 170px;">
+                                        <td t-att-class="getCellClass(line, 'customer_name', 'text-start')" style="min-width: 170px;">
                                             <t t-if="!line.is_custom_customer">
                                                 <select t-att-class="'form-select form-select-sm border fw-bold ' + (isCustomerDeleted(line) ? 'border-danger text-danger bg-danger-subtle' : 'text-dark')" t-model="line.customer_name" t-on-change="(ev) => this.onCashoutSelectChange(line, ev)">
                                                     <option value="">-- Select Customer --</option>
@@ -712,7 +714,7 @@
                                                             <i class="fa fa-shopping-cart me-1"></i>Unpaid
                                                         </span>
                                                     </t>
-                                                    <input type="text" class="form-control text-start border-primary" t-model="line.customer_name" t-on-input="() => this.onCashoutInput(line)" t-on-change="() => this.onCashoutChange(line)" t-on-keydown="(ev) => ev.key === 'Enter' and this.saveCustomCashoutCustomer(line)" placeholder="Enter Customer Name"/>
+                                                    <input type="text" class="form-control text-start border-primary" t-model="line.customer_name" t-on-input="() => this.onCashoutInput(line, 'customer_name')" t-on-change="() => this.onCashoutChange(line)" t-on-keydown="(ev) => ev.key === 'Enter' and this.saveCustomCashoutCustomer(line)" placeholder="Enter Customer Name"/>
                                                     <t t-if="!(line.syncedSaleId)">
                                                         <button class="btn btn-success py-0 px-2 fw-bold" t-on-click="() => this.saveCustomCashoutCustomer(line)" title="Save Customer">✓</button>
                                                         <button class="btn btn-outline-secondary py-0 px-2" t-on-click="() => this.cancelCustomCashout(line)" title="Back to list">✕</button>
@@ -720,11 +722,11 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td>
-                                            <input type="text" class="form-control form-control-sm text-start" t-model="line.note" t-on-input="() => this.onCashoutInput(line)" placeholder="Note"/>
+                                        <td t-att-class="getCellClass(line, 'note')">
+                                            <input type="text" class="form-control form-control-sm text-start" t-model="line.note" t-on-input="() => this.onCashoutInput(line, 'note')" placeholder="Note"/>
                                         </td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onCashoutInput(line))" placeholder="Money"/></td>
-                                        <td class="text-center align-middle">
+                                        <td t-att-class="getCellClass(line, 'money')"><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onCashoutInput(line, 'money'))" placeholder="Money"/></td>
+                                        <td t-att-class="getCellClass(line, 'is_khata', 'text-center align-middle')">
                                             <div class="d-flex align-items-center justify-content-center gap-1">
                                                 <div class="form-check form-switch d-inline-block m-0 align-middle">
                                                     <input class="form-check-input" type="checkbox" role="switch" t-att-checked="line.is_khata" t-on-click="(ev) => this.onKhataCheckboxClick(line, ev, 'udhaar')" title="Toggle Khata Udhaar (Debit Entry)"/>
@@ -791,8 +793,8 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td class="text-start"><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onShopexpInput(line)" placeholder="Expense Note"/></td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onShopexpInput(line))" placeholder="Money"/></td>
+                                        <td t-att-class="getCellClass(line, 'note', 'text-start')"><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onShopexpInput(line, 'note')" placeholder="Expense Note"/></td>
+                                        <td t-att-class="getCellClass(line, 'money')"><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onShopexpInput(line, 'money'))" placeholder="Money"/></td>
                                         <td class="no-print">
                                             <button class="remove-row-btn" t-on-click="() => this.removeShopexpRow(line_index)">✕</button>
                                         </td>
@@ -847,8 +849,8 @@
                                                 </div>
                                             </t>
                                         </td>
-                                        <td class="text-start"><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onHomeexpInput(line)" placeholder="Home Expense Note"/></td>
-                                        <td><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onHomeexpInput(line))" placeholder="Money"/></td>
+                                        <td t-att-class="getCellClass(line, 'note', 'text-start')"><input type="text" class="text-start" t-model="line.note" t-on-input="() => this.onHomeexpInput(line, 'note')" placeholder="Home Expense Note"/></td>
+                                        <td t-att-class="getCellClass(line, 'money')"><input type="text" inputmode="decimal" t-att-value="line.money" t-on-input="(ev) => this.onLineMoneyInput(ev, line, () => this.onHomeexpInput(line, 'money'))" placeholder="Money"/></td>
                                         <td class="no-print">
                                             <button class="remove-row-btn" t-on-click="() => this.removeHomeexpRow(line_index)">✕</button>
                                         </td>

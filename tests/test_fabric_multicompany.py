@@ -328,7 +328,7 @@ class TestFabricMultiCompany(HttpCase):
         manual_line = sheet.shopexp_line_ids[0]
         self.assertFalse(manual_line.is_auto_saved)
 
-        # 2. Auto-save adds a second row -> only the auto-saved row becomes is_auto_saved=True
+        # 2. Auto-save edits ONLY note on se_1 and adds se_2 -> only changed/filled cells flagged
         res_auto = self._json_rpc(
             "/fabric_erp/save_daily_sheet",
             {
@@ -338,7 +338,7 @@ class TestFabricMultiCompany(HttpCase):
                 "cashin_lines": [],
                 "cashout_lines": [],
                 "shopexp_lines": [
-                    {"_uid": "se_1", "id": manual_line.id, "note": "Manual Tea", "money": 50.0},
+                    {"_uid": "se_1", "id": manual_line.id, "note": "Manual Tea Updated", "money": 50.0},
                     {"_uid": "se_2", "note": "Auto Snacks", "money": 100.0},
                 ],
                 "homeexp_lines": [],
@@ -346,10 +346,12 @@ class TestFabricMultiCompany(HttpCase):
             },
         )
         shop_states = {s["_uid"]: s for s in res_auto["line_states"]["shopexpLines"]}
-        self.assertFalse(shop_states["se_1"]["is_auto_saved"])
+        self.assertTrue(shop_states["se_1"]["is_auto_saved"])
+        self.assertEqual(shop_states["se_1"]["auto_saved_fields"], ["note"])
         self.assertTrue(shop_states["se_2"]["is_auto_saved"])
+        self.assertEqual(set(shop_states["se_2"]["auto_saved_fields"]), {"note", "money"})
 
-        # 3. Manual save clears is_auto_saved back to False
+        # 3. Manual save clears is_auto_saved & auto_saved_fields back to False / []
         res_manual2 = self._json_rpc(
             "/fabric_erp/save_daily_sheet",
             {
@@ -359,7 +361,7 @@ class TestFabricMultiCompany(HttpCase):
                 "cashin_lines": [],
                 "cashout_lines": [],
                 "shopexp_lines": [
-                    {"_uid": "se_1", "id": shop_states["se_1"]["id"], "note": "Manual Tea", "money": 50.0},
+                    {"_uid": "se_1", "id": shop_states["se_1"]["id"], "note": "Manual Tea Updated", "money": 50.0},
                     {"_uid": "se_2", "id": shop_states["se_2"]["id"], "note": "Auto Snacks", "money": 100.0},
                 ],
                 "homeexp_lines": [],
@@ -368,4 +370,6 @@ class TestFabricMultiCompany(HttpCase):
         )
         shop_states2 = {s["_uid"]: s for s in res_manual2["line_states"]["shopexpLines"]}
         self.assertFalse(shop_states2["se_1"]["is_auto_saved"])
+        self.assertEqual(shop_states2["se_1"]["auto_saved_fields"], [])
         self.assertFalse(shop_states2["se_2"]["is_auto_saved"])
+        self.assertEqual(shop_states2["se_2"]["auto_saved_fields"], [])
